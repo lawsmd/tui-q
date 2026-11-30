@@ -108,6 +108,11 @@ into this repository.
   listed in `hot` (`internal/ui/hover.go`). A new button, mark or clickable label takes
   the effect by having its kind added there, and needs nothing where it is drawn. Tabs,
   rows and cards are left out on purpose.
+- A form asks for a line of text with `lineField` (`internal/ui/lineinput.go`), never
+  huh's `Input`, which has no selection. Shift and the arrows, ctrl+a and a drag of the
+  mouse select its text. `formLayers` finds where the text is drawn (`placeLines`), and
+  a change made with the mouse is sent through the form (`formRedraw`), since huh's group
+  draws its fields again only when it gets a message.
 - A left drag that begins on anything but a ticket tab, a card or the edge of a column
   selects text (`internal/ui/selection.go`). The selection is held in cells of the window:
   `Model.render` draws them in reverse video, and the release copies what the last frame

@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/lawsmd/tui-q/internal/hit"
 	"github.com/lawsmd/tui-q/ticket"
 )
 
@@ -27,6 +28,10 @@ type form struct {
 	text map[string]*string
 	list map[string]*[]string
 	done func(map[string]ticket.Value) tea.Cmd
+	// lines are the fields of one line of text, in the order drawn, and
+	// held the one whose text a left drag is selecting.
+	lines []*lineField
+	held  *lineField
 }
 
 // formable reports whether a form can ask for a field of this kind.
@@ -84,7 +89,8 @@ func (m *Model) openForm(title string, specs []ticket.FieldSpec, current map[str
 			}
 			fields = append(fields, f)
 		default:
-			f := huh.NewInput().Title(label).Value(&text)
+			f := newLineField(label, &text)
+			fm.lines = append(fm.lines, f)
 			switch spec.Kind {
 			case ticket.KindTags:
 				f.Description("Separate the values with commas.")
@@ -160,6 +166,52 @@ func (m *Model) formUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// formGesture handles the mouse over the form. The cancel button closes
+// it. A click on the text of the field being typed in puts the cursor
+// there, and a drag that starts on it selects text.
+func (m *Model) formGesture(ev hit.Event) tea.Cmd {
+	fm := m.form
+	var f *lineField
+	extend := false
+	switch ev.Kind {
+	case hit.Click:
+		if ev.ID == idFormCancel {
+			m.form = nil
+			return nil
+		}
+		f = fm.fieldAt(ev.X, ev.Y)
+	case hit.DragStart:
+		f = fm.fieldAt(ev.X, ev.Y)
+		fm.held = f
+	case hit.DragMove, hit.Drop:
+		f, extend = fm.held, true
+		if ev.Kind == hit.Drop {
+			fm.held = nil
+		}
+	}
+	if f == nil {
+		return nil
+	}
+	f.press(ev.X-f.at.x, extend)
+	// huh's group draws its fields again only when it is sent a message.
+	_, cmd := m.formUpdate(formRedraw{})
+	return cmd
+}
+
+// formRedraw is sent through the form to have it draw its fields again.
+type formRedraw struct{}
+
+// fieldAt is the field of one line, with the focus, whose text is drawn at
+// the cell.
+func (fm *form) fieldAt(x, y int) *lineField {
+	for _, f := range fm.lines {
+		if f.focused && f.at.w > 0 && f.at.contains(x, y) {
+			return f
+		}
+	}
+	return nil
+}
+
 // formLayers draws the form in a box in the middle of the pane, with a
 // cancel button on its last line.
 func (m *Model) formLayers() []*lipgloss.Layer {
@@ -167,21 +219,49 @@ func (m *Model) formLayers() []*lipgloss.Layer {
 	w := m.formWidth()
 	inner := w - 4
 	lines := []string{s.MenuTitle.Render(fit(m.form.title, inner)), blank(inner, 1)}
-	for _, line := range strings.Split(strings.TrimRight(m.form.f.View(), "\n"), "\n") {
+	view := strings.Split(strings.TrimRight(m.form.f.View(), "\n"), "\n")
+	for _, line := range view {
 		lines = append(lines, pad(ansi.Truncate(line, inner, ""), inner))
 	}
 	// The box is cut to the pane, keeping the last line for the button.
 	if room := m.floor() - 4; len(lines) > room {
 		lines = lines[:max(room, 1)]
 	}
+	shown := clamp(len(lines)-2, 0, len(view))
 	lines = append(lines, blank(inner, 1), s.Faint.Render(fit("enter saves, esc cancels", inner)))
 	rows := box(lines, w, s.MenuBorder)
 
 	x := max((m.w-w)/2, 0)
 	y := max((m.floor()-len(rows))/2, 0)
+	m.placeLines(view[:shown], x+2, y+3, inner)
 	button := s.Button.Render("cancel")
 	return []*lipgloss.Layer{
 		lipgloss.NewLayer(strings.Join(rows, "\n")).ID(idForm).X(x).Y(y).Z(zMenu),
 		lipgloss.NewLayer(button).ID(idFormCancel).X(x + w - 2 - lipgloss.Width(button)).Y(y + len(rows) - 2).Z(zMenuItem),
+	}
+}
+
+// placeLines finds the text of each field of one line on the line of the
+// form drawn for it, for the mouse. view is the lines of the form in the
+// box, the first of them drawn at x, y, and inner the cells of each.
+func (m *Model) placeLines(view []string, x, y, inner int) {
+	from := 0
+	for _, f := range m.form.lines {
+		f.at = area{}
+		if f.row == "" {
+			continue
+		}
+		for i := from; i < len(view); i++ {
+			plain := ansi.Strip(view[i])
+			at := strings.Index(plain, f.row)
+			if at < 0 {
+				continue
+			}
+			if left := ansi.StringWidth(plain[:at]) + f.start; left < inner {
+				f.at = area{x: x + left, y: y + i, w: min(f.room(f.styles())+1, inner-left), h: 1}
+			}
+			from = i + 1
+			break
+		}
 	}
 }

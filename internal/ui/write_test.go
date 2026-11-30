@@ -537,3 +537,49 @@ func TestATicketIsReadThroughLoadWhereThePlatformHasIt(t *testing.T) {
 		t.Fatalf("after a write: failed=%v loads=%d", failed, loading.loads)
 	}
 }
+
+// The rename box selects text: ctrl+a takes all of it for backspace to
+// clear, a drag over the title selects part of it and shows it in reverse
+// video, and what is typed then takes the place of the selection.
+func TestRenameBoxSelectsText(t *testing.T) {
+	m := newModel(t, 120, 40)
+	clickLayer(t, m, layerID(idRow, 0))
+	key := m.tabs[0].t.Key
+	clickField(t, m, ticket.FieldTitle)
+	title := m.tabs[0].t.Title
+	f := m.form.lines[0]
+
+	send(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	if lo, hi := f.selection(); lo != 0 || hi != len([]rune(title)) {
+		t.Fatalf("ctrl+a selected %d to %d of %q", lo, hi, title)
+	}
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if len(f.text) != 0 {
+		t.Fatalf("backspace after ctrl+a left %q", string(f.text))
+	}
+	typeText(t, m, "one two three")
+	m.View()
+
+	// Drag from the start of "two" to the end of it.
+	x, y := cellOf(t, m, "one two three")
+	press(t, m, x+4, y, x+7, y)
+	if lo, hi := f.selection(); lo != 4 || hi != 7 {
+		t.Fatalf("the drag selected %d to %d", lo, hi)
+	}
+	rev := reversed(m)
+	for i := 0; i < 13; i++ {
+		if want := i >= 4 && i < 7; rev[y][x+i] != want {
+			t.Errorf("cell %d of the text: reverse %v, want %v", i, rev[y][x+i], want)
+		}
+	}
+	release(m, x+7, y)
+	if m.sel != nil {
+		t.Fatal("a drag in the form selected the screen")
+	}
+
+	typeText(t, m, "2")
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := stored(t, m, key).Title; got != "one 2 three" {
+		t.Fatalf("title = %q", got)
+	}
+}

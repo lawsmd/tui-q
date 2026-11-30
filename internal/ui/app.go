@@ -841,10 +841,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				continue
 			}
 			if m.form != nil {
-				// The form takes the keyboard; the mouse can only cancel it.
-				if ev.Kind == hit.Click && ev.ID == idFormCancel {
-					m.form = nil
-				}
+				cmds = append(cmds, m.formGesture(ev))
 				continue
 			}
 			if m.picker != nil {
