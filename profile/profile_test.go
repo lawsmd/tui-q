@@ -147,11 +147,35 @@ recent = true
 		"recent = true\nlayout = \"board\"",
 		"recent = true\ndays = -1",
 		"recent = true\n[[queue.bucket]]\nname = \"b\"\nvalues = [\"x\"]",
+		"recent = true\n[[queue.bucket]]\nname = \"b\"\nquery = \"x\"\nvalues = [\"x\"]",
+		"recent = true\nhide_unmatched = true",
 		"query = \"x\"\npage_size = 5",
 	} {
 		_, err := Parse("[provider]\nkind = \"fake\"\n[[queue]]\nname = \"Q\"\n" + bad)
 		if err == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+func TestRecentQueueWithBuckets(t *testing.T) {
+	p, err := Parse(`
+[provider]
+kind = "fake"
+
+[[queue]]
+name = "Recent"
+recent = true
+
+[[queue.bucket]]
+name = "Mine"
+query = "assignee = me"
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := p.Queues[0].Buckets
+	if len(b) != 2 || b[0].Name != "Mine" || b[0].PageSize != DefaultPageSize || b[1].Name != "Recent" || b[1].Query != "" {
+		t.Errorf("buckets %+v", b)
 	}
 }

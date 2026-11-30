@@ -181,7 +181,8 @@ in place of the built-in one.
 
 A queue with `recent = true` lists the tickets you acted on lately, the latest first, 20
 to a page: the ones whose status, tags or assignee you changed, and the ones assigned to
-you or taken from you. The demo's `Recent` tab is one. `docs/plan.md` gives the keys.
+you or taken from you. Buckets with their own query can sit above them. The demo's
+`Recent` tab is one. `docs/plan.md` gives the keys.
 
 ## `tq LINK`
 

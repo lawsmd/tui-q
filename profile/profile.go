@@ -64,7 +64,8 @@ type Queue struct {
 	// lately, the latest first, in place of the results of a query: the
 	// tickets whose status, tags or assignee the user changed, and the
 	// ones assigned to the user or taken from them. It needs a platform
-	// that can read the history of a ticket.
+	// that can read the history of a ticket. A recent queue may have
+	// buckets with their own query, drawn above the recent tickets.
 	Recent bool `toml:"recent"`
 	// Days is how far back a recent queue looks.
 	Days int `toml:"days"`
@@ -94,8 +95,8 @@ const DefaultPageSize = 10
 
 // Bucket is one section of a table. It holds the tickets of the queue
 // whose field has one of the values, or the tickets of its own query. A
-// bucket with neither holds every ticket; only the loader makes one, for a
-// recent queue.
+// bucket with neither holds every ticket; only the loader makes one, for
+// the tickets of a recent queue.
 type Bucket struct {
 	Name string `toml:"name"`
 	// Field defaults to the status.
@@ -303,18 +304,30 @@ func (p *Profile) finish() error {
 	return nil
 }
 
-// finishRecent checks a recent queue and gives it one bucket that holds
-// every ticket, shown a page at a time.
+// finishRecent checks a recent queue and gives it a last bucket that holds
+// every ticket the user acted on, shown a page at a time. Buckets the
+// profile gives come first, and each needs a query of its own.
 func (q *Queue) finishRecent() error {
 	switch {
 	case q.Query != "":
 		return fmt.Errorf("profile: queue %q: a recent queue has no query", q.Name)
 	case q.Layout != LayoutTable:
 		return fmt.Errorf("profile: queue %q: a recent queue is a table", q.Name)
-	case len(q.Buckets) > 0 || q.HideUnmatched:
-		return fmt.Errorf("profile: queue %q: a recent queue has no buckets", q.Name)
+	case q.HideUnmatched:
+		return fmt.Errorf("profile: queue %q: a recent queue has no hide_unmatched", q.Name)
 	case q.Days < 0 || q.PageSize < 0:
 		return fmt.Errorf("profile: queue %q: days and page_size cannot be negative", q.Name)
+	}
+	for j := range q.Buckets {
+		b := &q.Buckets[j]
+		switch {
+		case b.Name == "" || b.Query == "" || len(b.Values) > 0:
+			return fmt.Errorf("profile: queue %q: bucket %d of a recent queue needs a name and a query, and has no values", q.Name, j+1)
+		case b.PageSize < 0:
+			return fmt.Errorf("profile: queue %q: bucket %q: page_size is negative", q.Name, b.Name)
+		case b.PageSize == 0:
+			b.PageSize = DefaultPageSize
+		}
 	}
 	if q.Days == 0 {
 		q.Days = DefaultRecentDays
@@ -325,7 +338,7 @@ func (q *Queue) finishRecent() error {
 	if len(q.Columns) == 0 {
 		q.Columns = []string{provider.FieldTouched, ticket.FieldKey, ticket.FieldTitle, provider.FieldChange, ticket.FieldStatus, ticket.FieldAssignee}
 	}
-	q.Buckets = []Bucket{{Name: q.Name, PageSize: q.PageSize}}
+	q.Buckets = append(q.Buckets, Bucket{Name: q.Name, PageSize: q.PageSize})
 	q.HideUnmatched = true
 	return nil
 }

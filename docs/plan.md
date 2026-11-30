@@ -105,7 +105,9 @@ and `ToTicket`, so an instance can build a queue of its own from them.
   platform must implement `provider.RecentReader`; on one that does not, the tab is left
   out. `tq order` leaves the queue out unless it sets `order = true`. Azure DevOps reads
   the history of each work item changed in that time that the user ever changed or was
-  assigned, at most 400 of them, the ones changed most lately.
+  assigned, at most 400 of them, the ones changed most lately. A recent queue may have
+  `[[queue.bucket]]` entries, each with a `query` and no `values`; they are drawn above
+  the recent tickets, 10 to a page unless `page_size` says otherwise.
 - `[ticket]`: main fields and sidebar fields in order; whether comments are shown;
   whether pictures are drawn in the ticket (`pictures`, off unless set); whether the
   sidebar lists the tickets a ticket is linked to (`links`, off unless set).
