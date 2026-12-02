@@ -104,10 +104,12 @@ func (f *lineField) insert(s string) {
 }
 
 // erase deletes the selection, or the runes from the cursor to to when
-// nothing is selected.
+// nothing is selected. A to before the start or past the end of the text
+// stops there, so backspace at the start and delete at the end do nothing.
 func (f *lineField) erase(to int) {
 	lo, hi := f.selection()
 	if lo == hi {
+		to = clamp(to, 0, len(f.text))
 		lo, hi = min(f.cur, to), max(f.cur, to)
 	}
 	f.set(lo, hi, nil)
