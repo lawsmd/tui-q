@@ -366,7 +366,18 @@ func (p *Provider) op(ctx context.Context, id, name string, v ticket.Value) (Pat
 	if value == nil {
 		return PatchOp{Op: "remove", Path: "/fields/" + ref}, nil
 	}
+	if ref == fieldTags {
+		return TagsOp(value.(string)), nil
+	}
 	return PatchOp{Op: "add", Path: "/fields/" + ref, Value: value}, nil
+}
+
+// TagsOp is the patch operation that sets the tags of a work item to
+// tags, written as Azure DevOps stores them: "a; b". On System.Tags, add
+// joins the tags given to those the work item has and so cannot take one
+// away; replace writes the list as it is.
+func TagsOp(tags string) PatchOp {
+	return PatchOp{Op: "replace", Path: "/fields/" + fieldTags, Value: tags}
 }
 
 // encodeAs shapes a value for a field of a known kind. nil clears the

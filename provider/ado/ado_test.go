@@ -497,9 +497,9 @@ func TestWrites(t *testing.T) {
 		{"effort", ticket.Text(""),
 			PatchOp{Op: "remove", Path: "/fields/Custom.Field42"}},
 		{"tags", ticket.List("export", "csv", "Export", " new tag "),
-			PatchOp{Op: "add", Path: "/fields/System.Tags", Value: "export; csv; new tag"}},
+			PatchOp{Op: "replace", Path: "/fields/System.Tags", Value: "export; csv; new tag"}},
 		{"tags", ticket.List(),
-			PatchOp{Op: "add", Path: "/fields/System.Tags", Value: ""}},
+			PatchOp{Op: "replace", Path: "/fields/System.Tags", Value: ""}},
 		{ticket.FieldTitle, ticket.Text("Rows vanish"),
 			PatchOp{Op: "add", Path: "/fields/System.Title", Value: "Rows vanish"}},
 	} {
