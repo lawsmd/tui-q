@@ -110,7 +110,9 @@ into this repository.
   rows and cards are left out on purpose.
 - A form asks for a line of text with `lineField` (`internal/ui/lineinput.go`), never
   huh's `Input`, which has no selection. Shift and the arrows, ctrl+a and a drag of the
-  mouse select its text. `formLayers` finds where the text is drawn (`placeLines`), and
+  mouse select its text. Text wider than the field wraps at spaces onto up to `lineRows`
+  rows, and up and down move between them. An action fills in its form with
+  `ext.Action.Values`. `formLayers` finds where the text is drawn (`placeLines`), and
   a change made with the mouse is sent through the form (`formRedraw`), since huh's group
   draws its fields again only when it gets a message.
 - A left drag that begins on anything but a ticket tab, a card or the edge of a column

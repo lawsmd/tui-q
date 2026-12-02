@@ -24,7 +24,8 @@ func (m *Model) actionsFor(t ticket.Ticket) []int {
 }
 
 // runAction starts an action on a ticket. When the action has questions,
-// a form asks them first and saving the form starts the action.
+// a form asks them first, holding any values the action fills in, and
+// saving the form starts the action.
 func (m *Model) runAction(a ext.Action, t ticket.Ticket) tea.Cmd {
 	var specs []ticket.FieldSpec
 	if a.Fields != nil {
@@ -39,7 +40,11 @@ func (m *Model) runAction(a ext.Action, t ticket.Ticket) tea.Cmd {
 			return nil
 		}
 	}
-	return m.openForm(a.Name+": "+t.Key, specs, nil, func(values map[string]ticket.Value) tea.Cmd {
+	var values map[string]ticket.Value
+	if a.Values != nil {
+		values = a.Values(t)
+	}
+	return m.openForm(a.Name+": "+t.Key, specs, values, func(values map[string]ticket.Value) tea.Cmd {
 		return m.doAction(a, t, values)
 	})
 }

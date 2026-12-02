@@ -192,7 +192,7 @@ func (m *Model) formGesture(ev hit.Event) tea.Cmd {
 	if f == nil {
 		return nil
 	}
-	f.press(ev.X-f.at.x, extend)
+	f.press(ev.X-f.at.x, ev.Y-f.at.y, extend)
 	// huh's group draws its fields again only when it is sent a message.
 	_, cmd := m.formUpdate(formRedraw{})
 	return cmd
@@ -241,26 +241,27 @@ func (m *Model) formLayers() []*lipgloss.Layer {
 	}
 }
 
-// placeLines finds the text of each field of one line on the line of the
-// form drawn for it, for the mouse. view is the lines of the form in the
-// box, the first of them drawn at x, y, and inner the cells of each.
+// placeLines finds the text of each lineField on the lines of the form
+// drawn for it, for the mouse. view is the lines of the form in the box, the
+// first of them drawn at x, y, and inner the cells of each.
 func (m *Model) placeLines(view []string, x, y, inner int) {
 	from := 0
 	for _, f := range m.form.lines {
 		f.at = area{}
-		if f.row == "" {
+		if len(f.rows) == 0 || f.rows[0] == "" {
 			continue
 		}
 		for i := from; i < len(view); i++ {
 			plain := ansi.Strip(view[i])
-			at := strings.Index(plain, f.row)
+			at := strings.Index(plain, f.rows[0])
 			if at < 0 {
 				continue
 			}
 			if left := ansi.StringWidth(plain[:at]) + f.start; left < inner {
-				f.at = area{x: x + left, y: y + i, w: min(f.room(f.styles())+1, inner-left), h: 1}
+				h := min(len(f.rows), len(view)-i)
+				f.at = area{x: x + left, y: y + i, w: min(f.room(f.styles()), inner-left), h: h}
 			}
-			from = i + 1
+			from = i + len(f.rows)
 			break
 		}
 	}

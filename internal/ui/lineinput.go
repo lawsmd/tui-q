@@ -20,7 +20,9 @@ const linePrompt = "> "
 // lineField is a field of one line of text in a form. It takes the place
 // of huh's Input, which has no selection: text in a lineField can be
 // selected with shift and the arrow keys, with ctrl+a, and with the mouse,
-// and what is typed replaces what is selected.
+// and what is typed replaces what is selected. Text wider than the field is
+// wrapped at spaces onto as many as lineRows rows, and scrolls by rows past
+// that.
 //
 // The form box gives it the mouse (Model.formGesture), through the cells
 // formLayers found its text drawn in.
@@ -34,7 +36,8 @@ type lineField struct {
 	// cur is the cursor and anchor the other end of the selection, both
 	// counted in runes. They are equal when nothing is selected.
 	cur, anchor int
-	// off is the first rune in view, when the text is wider than the field.
+	// off is the first row in view, when the text needs more than
+	// lineRows rows.
 	off int
 
 	focused bool
@@ -44,13 +47,18 @@ type lineField struct {
 	keymap  huh.InputKeyMap
 	key     string
 
-	// row is the line last drawn for the text, prompt and all, without its
-	// styles, and start the cells of the prompt in it. at is where formLayers
-	// found the text on the screen, as wide as the room for it.
-	row   string
+	// rows are the lines last drawn for the text, prompt and all, without
+	// their styles, and start the cells of the prompt in each. at is where
+	// formLayers found the text on the screen, as wide as the room for it.
+	// wide is the room each row of the text had when it was last drawn.
+	rows  []string
 	start int
 	at    area
+	wide  int
 }
+
+// lineRows is the most rows a lineField shows of its text at once.
+const lineRows = 6
 
 // newLineField makes a field that edits *value.
 func newLineField(title string, value *string) *lineField {
@@ -167,14 +175,18 @@ func (f *lineField) edit(msg tea.KeyPressMsg) {
 		f.move(f.wordLeft(f.cur), true)
 	case "ctrl+shift+right", "alt+shift+right":
 		f.move(f.wordRight(f.cur), true)
-	case "home", "up":
+	case "home":
 		f.move(0, false)
-	case "end", "down", "ctrl+e":
+	case "end", "ctrl+e":
 		f.move(len(f.text), false)
-	case "shift+home", "shift+up":
+	case "shift+home":
 		f.move(0, true)
-	case "shift+end", "shift+down":
+	case "shift+end":
 		f.move(len(f.text), true)
+	case "up", "shift+up":
+		f.move(f.vertical(-1), msg.String() == "shift+up")
+	case "down", "shift+down":
+		f.move(f.vertical(1), msg.String() == "shift+down")
 	case "backspace", "ctrl+h":
 		f.erase(f.cur - 1)
 	case "delete", "ctrl+d":
@@ -225,21 +237,26 @@ func (f *lineField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 	return f, nil
 }
 
-// press puts the cursor at the cell col of the text, counted from the
-// left of the room for it. With extend the selection runs to there.
-func (f *lineField) press(col int, extend bool) {
-	f.move(f.runeAt(col), extend)
+// press puts the cursor at the cell col of row of the text, both counted
+// from the top left of the room for it. With extend the selection runs to
+// there.
+func (f *lineField) press(col, row int, extend bool) {
+	f.move(f.runeAt(col, row), extend)
 }
 
-// runeAt is the place in the text nearest the cell col of the room for
-// it. Left of the room is the rune before the first in view, so that a
-// drag past the edge brings more of the text into view.
-func (f *lineField) runeAt(col int) int {
-	if col < 0 {
-		return max(f.off-1, 0)
+// runeAt is the place in the text nearest the cell col of row of the room
+// for it. A row above or below the room is the row past that edge, so that
+// a drag past the edge brings more of the text into view.
+func (f *lineField) runeAt(col, row int) int {
+	spans := f.spans(f.wide)
+	r := clamp(f.off+row, 0, len(spans)-1)
+	lo, hi := spans[r][0], spans[r][1]
+	if r < len(spans)-1 && hi > lo {
+		// The place after the last rune of a row is the start of the next.
+		hi--
 	}
 	x := 0
-	for i := f.off; i < len(f.text); i++ {
+	for i := lo; i < hi; i++ {
 		w := ansi.StringWidth(string(f.text[i]))
 		if col < x+w {
 			// The nearer side of a character two cells wide.
@@ -250,7 +267,75 @@ func (f *lineField) runeAt(col int) int {
 		}
 		x += w
 	}
-	return len(f.text)
+	return hi
+}
+
+// spans are the rows the text is drawn in when each has room cells, as the
+// runes from lo up to hi. A row breaks after the last space that fits, or
+// inside a word with no space before it. The cursor after the last rune
+// needs a cell of its own, on a row of its own when the last is full.
+func (f *lineField) spans(room int) [][2]int {
+	room = max(room, 2)
+	var out [][2]int
+	lo := 0
+	for lo < len(f.text) {
+		used, i, space := 0, lo, -1
+		for i < len(f.text) {
+			w := ansi.StringWidth(string(f.text[i]))
+			if used+w > room && i > lo {
+				break
+			}
+			if unicode.IsSpace(f.text[i]) {
+				space = i
+			}
+			used += w
+			i++
+		}
+		if i < len(f.text) && space >= lo && space+1 < i && !unicode.IsSpace(f.text[i]) {
+			i = space + 1
+		}
+		out = append(out, [2]int{lo, i})
+		lo = i
+	}
+	if n := len(out); n == 0 || ansi.StringWidth(string(f.text[out[n-1][0]:]))+1 > room {
+		out = append(out, [2]int{len(f.text), len(f.text)})
+	}
+	return out
+}
+
+// spanRow is the row of spans the rune i is drawn in. The cursor after the
+// last rune is on the last row.
+func spanRow(spans [][2]int, i int) int {
+	for r, sp := range spans {
+		if i < sp[1] {
+			return r
+		}
+	}
+	return len(spans) - 1
+}
+
+// vertical is the place in the text dy rows from the cursor, in the same
+// column. Above the first row is the start of the text and below the last
+// its end.
+func (f *lineField) vertical(dy int) int {
+	spans := f.spans(f.wide)
+	r := spanRow(spans, f.cur)
+	switch {
+	case r+dy < 0:
+		return 0
+	case r+dy >= len(spans):
+		return len(f.text)
+	}
+	col := ansi.StringWidth(string(f.text[spans[r][0]:f.cur]))
+	return f.runeAt(col, r+dy-f.off)
+}
+
+// scroll moves the rows in view so that the cursor's is, and so that no row
+// is left empty at the end while rows are out of view at the start.
+func (f *lineField) scroll(spans [][2]int) {
+	r := spanRow(spans, f.cur)
+	f.off = clamp(f.off, r-lineRows+1, r)
+	f.off = clamp(f.off, 0, max(len(spans)-lineRows, 0))
 }
 
 // styles are the theme's styles for the field as it is now.
@@ -265,26 +350,13 @@ func (f *lineField) styles() *huh.FieldStyles {
 	return &theme.Theme(f.dark).Blurred
 }
 
-// room is the cells the text has: the width of the field less its frame,
-// the prompt and the cursor after the last character.
+// room is the cells each row of the text has: the width of the field less
+// its frame and the prompt.
 func (f *lineField) room(st *huh.FieldStyles) int {
-	return max(f.width-st.Base.GetHorizontalFrameSize()-ansi.StringWidth(linePrompt)-1, 1)
+	return max(f.width-st.Base.GetHorizontalFrameSize()-ansi.StringWidth(linePrompt), 2)
 }
 
-// scroll moves the text in view so that the cursor is, and so that no room
-// is left empty at the end while text is out of view at the start.
-func (f *lineField) scroll(room int) {
-	width := func(rs []rune) int { return ansi.StringWidth(string(rs)) }
-	f.off = clamp(f.off, 0, f.cur)
-	for f.off < f.cur && width(f.text[f.off:f.cur]) >= room {
-		f.off++
-	}
-	for f.off > 0 && width(f.text[f.off-1:]) < room {
-		f.off--
-	}
-}
-
-// View draws the title, the description and the line of text, with the
+// View draws the title, the description and the rows of text, with the
 // selection in reverse video and the cursor as a block.
 func (f *lineField) View() string {
 	st := f.styles()
@@ -297,41 +369,49 @@ func (f *lineField) View() string {
 		sb.WriteString(st.Description.Render(ansi.Wordwrap(f.desc, inner, "")) + "\n")
 	}
 
-	room := f.room(st)
-	f.scroll(room)
+	f.wide = f.room(st)
+	spans := f.spans(f.wide)
+	f.scroll(spans)
 	text := st.TextInput.Text
 	cursor := lipgloss.NewStyle().Foreground(st.TextInput.Cursor.GetForeground()).Reverse(true)
 	sel := text.Reverse(true)
 	lo, hi := f.selection()
 	show := f.focused && lo == hi
+	f.start = ansi.StringWidth(linePrompt)
+	indent := strings.Repeat(" ", f.start)
 
-	var line, plain strings.Builder
-	line.WriteString(st.TextInput.Prompt.Render(linePrompt))
-	plain.WriteString(linePrompt)
-	used := 0
-	for i := f.off; i < len(f.text); i++ {
-		ch := string(f.text[i])
-		w := ansi.StringWidth(ch)
-		if used+w > room {
-			break
+	f.rows = f.rows[:0]
+	for r := f.off; r < min(f.off+lineRows, len(spans)); r++ {
+		var line, plain strings.Builder
+		if r == 0 {
+			line.WriteString(st.TextInput.Prompt.Render(linePrompt))
+			plain.WriteString(linePrompt)
+		} else {
+			line.WriteString(indent)
+			plain.WriteString(indent)
 		}
-		used += w
-		style := text
-		switch {
-		case f.focused && i >= lo && i < hi:
-			style = sel
-		case show && i == f.cur:
-			style = cursor
+		for i := spans[r][0]; i < spans[r][1]; i++ {
+			ch := string(f.text[i])
+			style := text
+			switch {
+			case f.focused && i >= lo && i < hi:
+				style = sel
+			case show && i == f.cur:
+				style = cursor
+			}
+			line.WriteString(style.Render(ch))
+			plain.WriteString(ch)
 		}
-		line.WriteString(style.Render(ch))
-		plain.WriteString(ch)
+		if show && f.cur == len(f.text) && r == len(spans)-1 {
+			line.WriteString(cursor.Render(" "))
+			plain.WriteString(" ")
+		}
+		if r > f.off {
+			sb.WriteString("\n")
+		}
+		f.rows = append(f.rows, plain.String())
+		sb.WriteString(line.String())
 	}
-	if show && f.cur == len(f.text) {
-		line.WriteString(cursor.Render(" "))
-		plain.WriteString(" ")
-	}
-	f.row, f.start = plain.String(), ansi.StringWidth(linePrompt)
-	sb.WriteString(line.String())
 	return st.Base.Width(f.width).Render(sb.String())
 }
 

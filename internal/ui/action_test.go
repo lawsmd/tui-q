@@ -207,3 +207,92 @@ func TestSidebarWidthFollowsItsContent(t *testing.T) {
 		t.Errorf("width %d with a long value, want %d", got, sidebarMaxWidth)
 	}
 }
+
+// An action that fills in its form shows the whole draft, wrapped over
+// several rows, and Enter runs it with the draft as written. A click on a
+// later row puts the cursor there, and up and down move between rows.
+func TestActionFormShowsItsDraftWrapped(t *testing.T) {
+	m := newModel(t, 110, 40)
+	draft := "Closing: the export finished on the second try and the reporter confirmed the file opens. No defect; the first failure was a timeout during the nightly backup window."
+	var got string
+	m.actions = []ext.Action{{
+		Name: "done",
+		Fields: func(ticket.Ticket) []ticket.FieldSpec {
+			return []ticket.FieldSpec{{Name: "resolution", Label: "Resolution", Kind: ticket.KindText, Required: true}}
+		},
+		Values: func(ticket.Ticket) map[string]ticket.Value {
+			return map[string]ticket.Value{"resolution": {Text: draft}}
+		},
+		Run: func(_ context.Context, r ext.Run) (string, error) {
+			got = r.Values["resolution"].Text
+			return "", nil
+		},
+	}}
+	drain(t, m, m.runAction(m.actions[0], m.queues[0].tickets[0]))
+	m.View()
+	f := m.form.lines[0]
+	if len(f.rows) < 3 {
+		t.Fatalf("the draft is drawn on %d rows: %q", len(f.rows), f.rows)
+	}
+	out := screen(m)
+	for _, w := range strings.Fields(draft) {
+		if !strings.Contains(out, w) {
+			t.Fatalf("the form does not show %q:\n%s", w, out)
+		}
+	}
+	if f.at.h != len(f.rows) {
+		t.Fatalf("the text is placed on %d rows for the mouse, drawn on %d", f.at.h, len(f.rows))
+	}
+
+	// The second row starts where the spans say; a click there puts the
+	// cursor on its first rune.
+	second := f.spans(f.wide)[1][0]
+	send(t, m, tea.MouseClickMsg{X: f.at.x, Y: f.at.y + 1, Button: tea.MouseLeft})
+	send(t, m, tea.MouseReleaseMsg{X: f.at.x, Y: f.at.y + 1, Button: tea.MouseLeft})
+	if f.cur != second {
+		t.Fatalf("a click on the second row put the cursor at %d, want %d", f.cur, second)
+	}
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if f.cur != 0 {
+		t.Fatalf("up from the start of the second row put the cursor at %d", f.cur)
+	}
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if f.cur != second {
+		t.Fatalf("down from the start put the cursor at %d, want %d", f.cur, second)
+	}
+
+	send(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got != draft {
+		t.Fatalf("the action ran with %q", got)
+	}
+}
+
+// Text longer than lineRows rows shows the rows around the cursor, and the
+// cursor at the end of a full row goes on a row of its own.
+func TestLineFieldScrollsByRows(t *testing.T) {
+	text := strings.Repeat("word ", 60)
+	f := newLineField("Note", &text)
+	f.WithWidth(30)
+	f.Focus()
+	f.View()
+	if len(f.rows) != lineRows {
+		t.Fatalf("drew %d rows, want %d", len(f.rows), lineRows)
+	}
+	spans := f.spans(f.wide)
+	if f.off != len(spans)-lineRows {
+		t.Fatalf("with the cursor at the end the first row in view is %d of %d", f.off, len(spans))
+	}
+	f.move(0, false)
+	f.View()
+	if f.off != 0 || !strings.HasPrefix(f.rows[0], linePrompt+"word") {
+		t.Fatalf("with the cursor at the start: off %d, first row %q", f.off, f.rows[0])
+	}
+	full := strings.Repeat("x", f.wide)
+	g := newLineField("Note", &full)
+	g.WithWidth(30)
+	g.Focus()
+	g.View()
+	if len(g.rows) != 2 || strings.TrimSpace(g.rows[1]) != "" {
+		t.Fatalf("a full row and the cursor: %q", g.rows)
+	}
+}

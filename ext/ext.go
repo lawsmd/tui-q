@@ -37,6 +37,10 @@ type Action struct {
 	// answers are collected in a form, and cancelling the form cancels the
 	// action. Nil, or an empty list, runs the action at once.
 	Fields func(t ticket.Ticket) []ticket.FieldSpec
+	// Values fills in the form before the user sees it, by field name, as
+	// a draft the user can keep or change. It is called each time the form
+	// opens. Nil, or a field it leaves out, opens that field empty.
+	Values func(t ticket.Ticket) map[string]ticket.Value
 	// Timeout bounds one run. Zero means DefaultTimeout.
 	Timeout time.Duration
 	// Run does the work. Input is locked while it runs. The text it
