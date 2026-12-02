@@ -16,7 +16,7 @@ import (
 func (m *Model) actionsFor(t ticket.Ticket) []int {
 	var out []int
 	for i, a := range m.actions {
-		if a.Applies == nil || a.Applies(t) {
+		if a.Applies == nil || a.Applies(t, m.me) {
 			out = append(out, i)
 		}
 	}
@@ -57,9 +57,9 @@ func (m *Model) doAction(a ext.Action, t ticket.Ticket, values map[string]ticket
 		timeout = ext.DefaultTimeout
 	}
 	m.undo = nil
-	label := a.Name + ": " + t.Key
+	label, me := a.Name+": "+t.Key, m.me
 	return m.spinWith(m.ops.StartSteps(label, ops.Write, timeout, func(ctx context.Context, report func(string)) (tea.Msg, error) {
-		note, err := a.Run(ctx, ext.Run{Ticket: t, Values: values, Provider: m.prov, Progress: report})
+		note, err := a.Run(ctx, ext.Run{Ticket: t, Values: values, Me: me, Provider: m.prov, Progress: report})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}

@@ -30,9 +30,14 @@ type Action struct {
 	// of a section not shown for the ticket, puts the button in the row
 	// over the title.
 	Section string
-	// Applies reports whether the action is offered for a ticket. Nil
-	// offers it for every ticket.
-	Applies func(t ticket.Ticket) bool
+	// Applies reports whether the action is offered for a ticket, given
+	// the signed-in user, whose fields are empty until the interface has
+	// read the account. Nil offers it for every ticket. Two actions with
+	// the same Section, one after the other in the list, whose Applies
+	// never both hold make one button that flips between them: running
+	// one reads the ticket again, and the other's button is drawn in its
+	// place.
+	Applies func(t ticket.Ticket, me ticket.User) bool
 	// Fields lists what to ask the user before the action runs. The
 	// answers are collected in a form, and cancelling the form cancels the
 	// action. Nil, or an empty list, runs the action at once.
@@ -56,6 +61,9 @@ type Run struct {
 	Ticket ticket.Ticket
 	// Values are the answers to the action's Fields, by field name.
 	Values map[string]ticket.Value
+	// Me is the signed-in user, with empty fields when the interface has
+	// not read the account yet.
+	Me ticket.User
 	// Provider is the platform the ticket came from. An action that needs
 	// more than the interface offers asserts it to the platform's own
 	// type and uses its client.

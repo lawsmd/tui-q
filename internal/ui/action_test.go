@@ -41,7 +41,7 @@ func testActions(ran *[]ext.Run) []ext.Action {
 		},
 		{
 			Name:    "break",
-			Applies: func(t ticket.Ticket) bool { return t.Status == "In progress" },
+			Applies: func(t ticket.Ticket, _ ticket.User) bool { return t.Status == "In progress" },
 			Run: func(context.Context, ext.Run) (string, error) {
 				return "", errors.New("it broke")
 			},
@@ -184,6 +184,67 @@ func TestActionButtonSitsUnderItsSidebarSection(t *testing.T) {
 		if len(ran) != 1 || ran[0] != "details" {
 			t.Fatalf("width %d: runs = %q", w, ran)
 		}
+	}
+}
+
+// Two actions whose Applies never both hold make one button that flips:
+// each is offered by who the signed-in user is, and running one draws the
+// other in the same place.
+func TestActionPairFlipsOnTheSignedInUser(t *testing.T) {
+	m := newModel(t, 110, 40)
+	if m.me.ID == "" {
+		t.Fatal("the account was not read")
+	}
+	mine := func(t ticket.Ticket, me ticket.User) bool { return me.Name != "" && t.Assignee == me.Name }
+	var runs []ext.Run
+	m.actions = []ext.Action{
+		{
+			Name: "take it", Section: ext.DetailsSection,
+			Applies: func(t ticket.Ticket, me ticket.User) bool { return !mine(t, me) },
+			Run: func(ctx context.Context, r ext.Run) (string, error) {
+				runs = append(runs, r)
+				return "", r.Provider.Assign(ctx, r.Ticket.ID, r.Me.ID)
+			},
+		},
+		{
+			Name: "give it back", Section: ext.DetailsSection,
+			Applies: mine,
+			Run: func(ctx context.Context, r ext.Run) (string, error) {
+				runs = append(runs, r)
+				return "", r.Provider.Assign(ctx, r.Ticket.ID, "")
+			},
+		},
+	}
+	key := m.queues[0].tickets[0].Key
+	if err := m.prov.Assign(context.Background(), m.queues[0].tickets[0].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	clickLayer(t, m, layerID(idRow, 0))
+
+	m.View()
+	take := m.comp.GetLayer(layerID(idAction, 0))
+	if take == nil || m.comp.GetLayer(layerID(idAction, 1)) != nil {
+		t.Fatalf("an unassigned ticket shows the wrong button\n%s", screen(m))
+	}
+	x, y := take.GetX(), take.GetY()
+	clickLayer(t, m, layerID(idAction, 0))
+	if len(runs) != 1 || runs[0].Me != m.me {
+		t.Fatalf("runs = %+v, want one with the user %+v", runs, m.me)
+	}
+	if got := stored(t, m, key).Assignee; got != m.me.Name {
+		t.Fatalf("assignee = %q", got)
+	}
+	m.View()
+	back := m.comp.GetLayer(layerID(idAction, 1))
+	if back == nil || m.comp.GetLayer(layerID(idAction, 0)) != nil {
+		t.Fatalf("an assigned ticket shows the wrong button\n%s", screen(m))
+	}
+	if back.GetX() != x || back.GetY() != y {
+		t.Errorf("the button moved from %d,%d to %d,%d", x, y, back.GetX(), back.GetY())
+	}
+	clickLayer(t, m, layerID(idAction, 1))
+	if got := stored(t, m, key).Assignee; got != "" {
+		t.Fatalf("assignee after giving back = %q", got)
 	}
 }
 
