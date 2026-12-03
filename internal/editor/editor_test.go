@@ -62,3 +62,33 @@ func TestRealEditor(t *testing.T) {
 		t.Errorf("jira export = %s (%v)", out, err)
 	}
 }
+
+func TestMiddleFindsThePieceThatChanged(t *testing.T) {
+	for _, c := range []struct {
+		name, from, to string
+		old, text      string
+	}{
+		{"one line of several", "a\nb\nc\n", "a\nB\nc\n", "b\n", "B\n"},
+		{"a line added at the end of an empty text", "", "new\n", "", "new\n"},
+		{"everything", "a\n", "z\n", "a\n", "z\n"},
+		{"a line added between two: the lines around it tell where", "a\nb\n", "a\nnew\nb\n", "a\nb\n", "a\nnew\nb\n"},
+		{"a line that occurs twice is widened until it occurs once", "x\nsame\ny\nsame\nz\n", "x\nsame\ny\nother\nz\n", "y\nsame\nz\n", "y\nother\nz\n"},
+		{"a line removed", "a\nb\nc\n", "a\nc\n", "b\n", ""},
+		{"no newline at the end", "a\nb", "a\nc", "b", "c"},
+	} {
+		old, text, same := middle(c.from, c.to)
+		if same || old != c.old || text != c.text {
+			t.Errorf("%s: middle(%q, %q) = %q, %q, %v; want %q, %q", c.name, c.from, c.to, old, text, same, c.old, c.text)
+		}
+		// Replacing the piece gives the new text, and the piece occurs once.
+		if c.from != "" && strings.Count(c.from, old) != 1 {
+			t.Errorf("%s: %q occurs %d times in %q", c.name, old, strings.Count(c.from, old), c.from)
+		}
+		if got := strings.Replace(c.from, old, text, 1); c.from != "" && got != c.to {
+			t.Errorf("%s: the replacement gives %q", c.name, got)
+		}
+	}
+	if _, _, same := middle("a\n", "a\n"); !same {
+		t.Error("the same text twice differs")
+	}
+}

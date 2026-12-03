@@ -740,6 +740,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case editor.Changed:
 		return m, m.composerChanged()
 
+	case editor.Unshown:
+		m.composerUnshown(msg)
+
 	case editor.Failed:
 		if c := m.composer; c != nil && c.box != nil {
 			m.notice = "The comment box could not " + msg.Op + ": " + msg.Err.Error()

@@ -29,6 +29,8 @@ type fakeBox struct {
 	focused bool
 	closed  bool
 	got     []tea.Msg
+	// set holds the texts SetText was given.
+	set []string
 }
 
 func (b *fakeBox) Init() tea.Cmd { b.started = true; return nil }
@@ -41,8 +43,14 @@ func (b *fakeBox) Cover(on bool) tea.Cmd          { b.covered = on; return nil }
 func (b *fakeBox) Contains(x, y int) bool {
 	return x >= b.rect.x && x < b.rect.x+b.rect.w && y >= b.rect.y && y < b.rect.y+b.rect.h
 }
-func (b *fakeBox) Focus(on bool)                          { b.focused = on }
-func (b *fakeBox) Text() string                           { return b.text }
+func (b *fakeBox) Focus(on bool)      { b.focused = on }
+func (b *fakeBox) Text() string       { return b.text }
+func (b *fakeBox) Background() string { return b.cfg.Background }
+func (b *fakeBox) SetText(_ context.Context, text string) error {
+	b.text = text
+	b.set = append(b.set, text)
+	return nil
+}
 func (b *fakeBox) Export(context.Context) (string, error) { return b.text, nil }
 func (b *fakeBox) Changes() tea.Cmd                       { return nil }
 func (b *fakeBox) Close()                                 { b.closed = true }
@@ -727,6 +735,34 @@ func TestCommentBoxThatDoesNotOpen(t *testing.T) {
 	if b := eds.box(t); eds.tries != 2 || !b.focused || !b.started {
 		t.Fatalf("tries=%d focused=%v started=%v, want a box with the keyboard", eds.tries, b.focused, b.started)
 	}
+}
+
+func TestCommentBoxTheTerminalCannotShowIsClosed(t *testing.T) {
+	m, eds := newCommenting(t, 110, 30, Options{})
+	box := openBox(t, m, eds)
+	box.text = "A draft typed before"
+	send(t, m, editor.Changed{Box: box})
+	// The box of another ticket, closed long ago, changes nothing.
+	send(t, m, editor.Unshown{Box: &fakeBox{}, Why: "another box"})
+	if m.composer == nil || box.closed {
+		t.Fatal("the box was closed for a message about another box")
+	}
+	send(t, m, editor.Unshown{Box: box, Why: "this pane shows no images"})
+	m.settle()
+	if m.composer != nil || !box.closed {
+		t.Fatalf("composer=%v closed=%v", m.composer, box.closed)
+	}
+	if out := screen(m); !strings.Contains(out, "did not open: this pane shows no images") {
+		t.Fatalf("the box's line does not say why\n%s", out)
+	}
+	if got := m.sources[0].drafts.Get(m.tabs[0].t.ID); got != "A draft typed before" {
+		t.Errorf("the draft is %q", got)
+	}
+	send(t, m, odd{})
+	if eds.tries != 1 {
+		t.Fatalf("the editor was tried %d times, want once", eds.tries)
+	}
+	checkFrames(t, m, "ticket with a comment box the terminal cannot show")
 }
 
 func TestCommentBoxOpenedForATicketNoLongerShownIsClosed(t *testing.T) {

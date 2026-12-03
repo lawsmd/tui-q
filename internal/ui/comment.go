@@ -370,6 +370,19 @@ func (m *Model) closeComposer(keep bool) {
 	m.composer = nil
 }
 
+// composerUnshown closes a comment box that the terminal cannot show, and
+// says why where a box that failed to open does. The draft stays, and the
+// box is not opened again until the user asks for it.
+func (m *Model) composerUnshown(msg editor.Unshown) {
+	c := m.composer
+	if c == nil || c.box == nil || c.box != msg.Box {
+		return
+	}
+	m.closeComposer(true)
+	m.noEditor = msg.Why
+	m.notice = "The comment box did not open: " + msg.Why
+}
+
 // retire closes a box that is no longer shown, off the UI goroutine.
 // Closing ends a page in a browser, and under a multiplexer it waits before
 // it wipes the image, which is too long for Update. Boxes close one at a

@@ -1,13 +1,15 @@
-// Package editor is the box a comment is written in. It wraps the slate
-// editor (github.com/lawsmd/slate), which draws a rich-text editor as an
-// image over a rectangle of the terminal, and is the only package that
-// imports it. The interface holds a Box, so its tests run with a stand-in
-// and need no browser.
+// Package editor is the box a comment is written in, and the one the
+// description of a ticket is edited in. It wraps the slate editor
+// (github.com/lawsmd/slate), which draws a rich-text editor as an image
+// over a rectangle of the terminal, and is the only package that imports
+// it. The interface holds a Box, so its tests run with a stand-in and need
+// no browser.
 package editor
 
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,10 +20,23 @@ import (
 	"github.com/lawsmd/tui-q/ticket"
 )
 
+// Markdown is the Format of a text that is kept as Markdown, such as the
+// description of a ticket that is a file.
+const Markdown = provider.CommentMarkdown
+
+// Who made a change, in Changed.Origin. Any other value is the name of
+// another program, which changed the text through slate's link.
+const (
+	// OriginUser is the keyboard and the mouse.
+	OriginUser = "user"
+	// OriginFile is SetText: the text changed where it is kept.
+	OriginFile = "file"
+)
+
 // Config describes the box that Open makes.
 type Config struct {
 	// Format is the form Export gives the text in: one of the provider's
-	// Comment constants.
+	// Comment constants, or Markdown.
 	Format string
 	// Markdown is the text the box starts with, such as a draft.
 	Markdown string
@@ -36,14 +51,29 @@ type Config struct {
 	Background string
 }
 
-// Changed is the message Changes gives when the text changed.
-type Changed struct{}
+// Changed is the message Changes gives when the text of a box changed.
+type Changed struct {
+	Box Box
+	// Origin is who made the change: OriginUser, OriginFile, or the name
+	// of another program.
+	Origin string
+}
 
-// Failed is the message Changes gives when the editor could not carry out
-// the call named by Op.
+// Failed is the message Changes gives when the editor of a box could not
+// carry out the call named by Op.
 type Failed struct {
+	Box Box
 	Op  string
 	Err error
+}
+
+// Unshown is the message Update gives, once, for a box the terminal cannot
+// show: the terminal, or the pane of a multiplexer, reports that it shows
+// no image the editor can draw. Why says so in words for the user. The
+// model closes the box and shows the text another way.
+type Unshown struct {
+	Box Box
+	Why string
 }
 
 // Box is an open editor. The model that holds it decides where it is, which
@@ -66,10 +96,19 @@ type Box interface {
 	// Text is the Markdown as the editor last reported it. It does not
 	// wait, so a key pressed a moment ago may be missing from it.
 	Text() string
+	// SetText makes the text markdown, as another writer than the user
+	// would: the change is one step of undo, and the cursor keeps its
+	// place in the text around it. The change is reported as a Changed
+	// with OriginFile.
+	SetText(ctx context.Context, markdown string) error
+	// Background is the colour behind the text, as "#rrggbb", or "" while
+	// it is not known. The model draws the cells of the box in it.
+	Background() string
 	// Export returns the text in the Format of the Config.
 	Export(ctx context.Context) (string, error)
 	// Changes waits for the next thing the editor reports and returns it
-	// as a Changed or a Failed. It returns nil once the box is closed.
+	// as a Changed or a Failed that names the box. It returns nil once
+	// the box is closed.
 	Changes() tea.Cmd
 	// Close removes the box. The text is lost unless the model kept it.
 	Close()
@@ -87,9 +126,9 @@ func Shutdown() { _ = slate.Shutdown() }
 // write.
 func Open(cfg Config) (Box, error) {
 	switch cfg.Format {
-	case provider.CommentMarkdown, provider.CommentJira:
+	case Markdown, provider.CommentJira:
 	default:
-		return nil, fmt.Errorf("the comment box cannot write the %q format", cfg.Format)
+		return nil, fmt.Errorf("the editor cannot write the %q format", cfg.Format)
 	}
 	opts := slate.Options{Target: cfg.Format, Markdown: cfg.Markdown, Theme: slate.Theme{Background: cfg.Background}}
 	if find := cfg.Mentions; find != nil {
@@ -115,11 +154,24 @@ type box struct {
 	format string
 	done   chan struct{}
 	once   sync.Once
+	// unshown says the model has been told that the terminal cannot show
+	// the box.
+	unshown bool
 }
 
-func (b *box) Init() tea.Cmd                  { return b.m.Init() }
-func (b *box) Update(msg tea.Msg) tea.Cmd     { return b.m.Update(msg) }
+func (b *box) Init() tea.Cmd { return b.m.Init() }
+
+func (b *box) Update(msg tea.Msg) tea.Cmd {
+	cmd := b.m.Update(msg)
+	if why := b.m.Notice(); why != "" && !b.unshown {
+		b.unshown = true
+		return tea.Batch(cmd, func() tea.Msg { return Unshown{Box: b, Why: why} })
+	}
+	return cmd
+}
+
 func (b *box) SetRect(x, y, w, h int) tea.Cmd { return b.m.SetRect(x, y, w, h) }
+func (b *box) Background() string             { return b.m.Background() }
 func (b *box) Cover(on bool) tea.Cmd          { return b.m.Cover(on) }
 func (b *box) Contains(x, y int) bool         { return b.m.Contains(x, y) }
 func (b *box) Focus(on bool)                  { b.m.Editor().Focus(on) }
@@ -127,6 +179,50 @@ func (b *box) Focus(on bool)                  { b.m.Editor().Focus(on) }
 func (b *box) Text() string {
 	text, _ := b.m.Editor().Text()
 	return text
+}
+
+func (b *box) SetText(ctx context.Context, markdown string) error {
+	ed := b.m.Editor()
+	now, err := ed.Markdown(ctx)
+	if err != nil {
+		return err
+	}
+	old, text, same := middle(now, markdown)
+	if same {
+		return nil
+	}
+	if _, err := ed.Edit(ctx, slate.Edit{Old: old, New: text}, OriginFile); err != nil {
+		return fmt.Errorf("the text could not be changed in place: %w", err)
+	}
+	return nil
+}
+
+// middle finds the lines that differ between two texts: old is the piece
+// of from to replace with text to get to. The piece is made of whole
+// lines, and it is widened by the lines around it until it occurs once in
+// from, as the editor asks of a piece it is to replace. same says the
+// texts do not differ.
+func middle(from, to string) (old, text string, same bool) {
+	if from == to {
+		return "", "", true
+	}
+	a, b := strings.SplitAfter(from, "\n"), strings.SplitAfter(to, "\n")
+	head := 0
+	for head < len(a) && head < len(b) && a[head] == b[head] {
+		head++
+	}
+	tail := 0
+	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
+		tail++
+	}
+	for {
+		old = strings.Join(a[head:len(a)-tail], "")
+		text = strings.Join(b[head:len(b)-tail], "")
+		if head == 0 && tail == 0 || old != "" && strings.Count(from, old) == 1 {
+			return old, text, false
+		}
+		head, tail = max(head-1, 0), max(tail-1, 0)
+	}
 }
 
 func (b *box) Export(ctx context.Context) (string, error) {
@@ -145,9 +241,9 @@ func (b *box) Changes() tea.Cmd {
 				}
 				switch ev := ev.(type) {
 				case slate.Changed:
-					return Changed{}
+					return Changed{Box: b, Origin: ev.Origin}
 				case slate.Failed:
-					return Failed{Op: ev.Op, Err: ev.Err}
+					return Failed{Box: b, Op: ev.Op, Err: ev.Err}
 				}
 				// The editor restarted its page and kept the text.
 			case <-b.done:
