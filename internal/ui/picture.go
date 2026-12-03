@@ -255,13 +255,15 @@ func (m *Model) placePicture(p *picture, whole, view editor.Rect, covered bool) 
 // picture, with the area of the column they are in. The offset of the
 // column is held to its lines first, as it is when the column is drawn.
 func (tab *ticketTab) pictureLabels(m *Model) (area, []labelLine) {
-	c, lines, labels, _, _ := tab.boxedColumn(m, m.contentArea())
-	if c.h <= 0 {
+	col, _ := tab.boxedColumn(m, m.contentArea())
+	c := col.a
+	if c.h <= 0 || col.editor {
+		// The editor of a description draws its own pictures.
 		return c, nil
 	}
-	tab.offset = clamp(tab.offset, 0, len(lines)-c.h)
+	tab.offset = clamp(tab.offset, 0, len(col.lines)-c.h)
 	var out []labelLine
-	for _, l := range labels {
+	for _, l := range col.labels {
 		if l.file != "" {
 			out = append(out, l)
 		}

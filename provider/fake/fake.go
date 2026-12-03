@@ -72,6 +72,9 @@ func editable() []ticket.FieldSpec {
 		{Name: FieldParent, Label: "Parent", Kind: ticket.KindTicket},
 		{Name: ticket.FieldPriority, Label: "Priority", Kind: ticket.KindSelect, Required: true, Options: options(Priorities)},
 		{Name: ticket.FieldTitle, Label: "Title", Kind: ticket.KindText, Required: true},
+		// The description is kept as Markdown, so a profile can have it
+		// edited in place.
+		{Name: ticket.FieldBody, Label: "Description", Kind: ticket.KindMarkdown},
 	}
 }
 

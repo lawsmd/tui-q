@@ -187,7 +187,7 @@ func (m *Model) openComposer(src *source, t ticket.Ticket) tea.Cmd {
 		Format:     cm.CommentFormat(),
 		Markdown:   draft,
 		Title:      "comment on " + t.Key,
-		Meta:       map[string]string{"ticket": t.Key},
+		Meta:       map[string]string{"ticket": src.ref(t)},
 		Background: m.styles.ComposerBack,
 		// The editor calls this from its own goroutine while the user
 		// types a name, so it does not go through the operation runner.
@@ -319,6 +319,11 @@ func (m *Model) writeComment() tea.Cmd {
 	if !ok || m.commenter(src) == nil {
 		return nil
 	}
+	// The comment box is in the other part of a ticket whose description
+	// is on screen in its editor.
+	if tab := m.tabs[m.activeTab]; tab.edits(m) {
+		m.showPart(tab, partRest)
+	}
 	var cmd tea.Cmd
 	if m.composer == nil || !m.composer.of(src, t.ID) {
 		m.noEditor = ""
@@ -427,11 +432,18 @@ func (m *Model) discardComment() {
 	}
 }
 
-// Close removes the comment box, keeping its text as a draft, the pictures
-// of the ticket on screen, and the session file. The program calls it once
-// the interface has ended: an editor or a picture left open would leave its
-// image on the terminal, and the file would list tabs that are gone.
-func (m *Model) Close() {
+// Close removes the comment box, keeping its text as a draft, the editor
+// of a description, the pictures of the ticket on screen, and the session
+// file. The program calls it once the interface has ended: an editor or a
+// picture left open would leave its image on the terminal, and the file
+// would list tabs that are gone.
+//
+// A description the user changed is written first, when it is not written
+// yet. The error says which could not be: the text is lost with the
+// program, so the caller tells the user.
+func (m *Model) Close() error {
+	err := m.saveBodies()
+	m.closeBody()
 	m.closeComposer(true)
 	m.settle()
 	closeAll(m.openPictures())
@@ -439,6 +451,7 @@ func (m *Model) Close() {
 	if m.session != nil {
 		_ = m.session.Close()
 	}
+	return err
 }
 
 // sendComment posts the text of the comment box as a comment on its
@@ -583,7 +596,7 @@ func (m *Model) composerPlace() boxPlace {
 	if m.activeTab < 0 || m.activeTab >= len(m.tabs) {
 		return boxPlace{}
 	}
-	_, _, _, _, box := m.tabs[m.activeTab].boxedColumn(m, m.contentArea())
+	_, box := m.tabs[m.activeTab].boxedColumn(m, m.contentArea())
 	return box
 }
 
@@ -713,9 +726,10 @@ func (m *Model) composerPass(msg tea.Msg) tea.Cmd {
 
 // composerChanged notes a change to the text and writes the draft a moment
 // later.
-func (m *Model) composerChanged() tea.Cmd {
+func (m *Model) composerChanged(msg editor.Changed) tea.Cmd {
 	c := m.composer
-	if c == nil || c.box == nil {
+	if c == nil || c.box == nil || msg.Box != nil && msg.Box != c.box {
+		// A box that was closed since reported it.
 		return nil
 	}
 	c.changed = true

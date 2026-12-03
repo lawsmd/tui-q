@@ -148,10 +148,13 @@ func (m *Model) render() string {
 }
 
 // imageRects are the parts of the window an image is drawn over: the editor
-// of the comment box and the pictures in view.
+// of the comment box or of the description, and the pictures in view.
 func (m *Model) imageRects() []area {
 	var rects []area
 	if r := m.composerPlace().rect; r.w > 0 && r.h > 0 {
+		rects = append(rects, r)
+	}
+	if _, r, ok := m.bodyPlace(); ok && r.w > 0 && r.h > 0 {
 		rects = append(rects, r)
 	}
 	for _, p := range m.pics {

@@ -256,6 +256,9 @@ func TestFrameMatchesPaneAtEverySize(t *testing.T) {
 	clickLayer(t, m, idCommentOrder)
 	m.tabs[0].offset, m.tabs[0].sideOffset = 1000, 1000
 	checkFrames(t, m, "ticket scrolled to the end")
+	m.tabs[0].loading = true
+	checkFrames(t, m, "ticket being read again")
+	m.tabs[0].loading = false
 	// A selection that runs to the last cell of its rows.
 	m.sel = &selection{ax: 2, ay: 3, x: 5, y: minHeight - 1, clip: area{w: minWidth, h: minHeight}}
 	checkFrames(t, m, "ticket with text selected")

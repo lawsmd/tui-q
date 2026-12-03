@@ -89,6 +89,9 @@ const (
 	idFile = "file"
 	// idCommentOrder is the control that turns the order of comments round.
 	idCommentOrder = "commentorder"
+	// idPart is a switch between the description of a ticket and the rest
+	// of it, where the description is edited in place.
+	idPart = "part"
 	// idCommentCopy is the copy control on the border of a comment.
 	idCommentCopy = "commentcopy"
 	// idComment is the line of the comment box, and the two after it are
@@ -215,6 +218,13 @@ type Model struct {
 	// ready ahead of the first box. noEditor is why the last box did not
 	// open, or empty: no other is opened until the user asks for one.
 	composer *composer
+	// body is the editor of the description on screen, or nil, and saves
+	// holds each description touched in one as the user last had it
+	// (body.go). noBody is why the last editor did not open, or empty:
+	// descriptions are shown as text until the user asks for it again.
+	body   *bodyBox
+	saves  map[saveKey]*bodySave
+	noBody string
 	// retired is closed once every comment box that left the screen has
 	// closed, or is nil when none has. Boxes close off the UI goroutine.
 	retired    chan struct{}
@@ -721,7 +731,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.still, m.fresh = false, false
 	_, cmd := m.update(msg)
-	return m, tea.Batch(cmd, m.syncComposer(), m.syncPictures(), m.syncSession())
+	return m, tea.Batch(cmd, m.syncEditors(), m.syncPictures(), m.syncSession())
 }
 
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -729,22 +739,47 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.sizeForm()
-		return m, tea.Batch(m.composerPass(msg), m.picturePass(msg))
+		return m, tea.Batch(m.composerPass(msg), m.bodyPass(msg), m.picturePass(msg))
 
 	case composerOpenedMsg:
 		return m, m.composerOpened(msg)
+
+	case bodyOpenedMsg:
+		return m, m.bodyOpened(msg)
+
+	case bodySaveMsg:
+		if s := m.saves[msg.key]; s != nil && s.n == msg.n {
+			return m, m.writeBody(msg.key)
+		}
+
+	case bodySavedMsg:
+		return m, m.bodySaved(msg)
+
+	case bodySetMsg:
+		if msg.err != nil {
+			m.notice = "The description of " + msg.key + " changed outside tq, and the editor could not take the change: " + msg.err.Error()
+		}
 
 	case pictureOpenedMsg:
 		return m, m.pictureOpened(msg)
 
 	case editor.Changed:
-		return m, m.composerChanged()
+		if cmd, ok := m.bodyChanged(msg); ok {
+			return m, cmd
+		}
+		return m, m.composerChanged(msg)
 
 	case editor.Unshown:
-		m.composerUnshown(msg)
+		if !m.bodyUnshown(msg) {
+			m.composerUnshown(msg)
+		}
 
 	case editor.Failed:
-		if c := m.composer; c != nil && c.box != nil {
+		if b := m.body; b != nil && b.box != nil && msg.Box == b.box {
+			m.notice = "The editor of the description could not " + msg.Op + ": " + msg.Err.Error()
+			return m, b.box.Changes()
+		}
+		if c := m.composer; c != nil && c.box != nil && (msg.Box == nil || msg.Box == c.box) {
 			m.notice = "The comment box could not " + msg.Op + ": " + msg.Err.Error()
 			return m, c.box.Changes()
 		}
@@ -927,6 +962,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd, ok := m.composerKey(msg); ok {
 			return m, cmd
 		}
+		if cmd, ok := m.bodyKey(msg); ok {
+			return m, cmd
+		}
 		return m, m.key(msg)
 
 	case tea.MouseMsg:
@@ -943,6 +981,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if cmd, ok := m.composerMouse(msg); ok {
+			return m, cmd
+		}
+		if cmd, ok := m.bodyMouse(msg); ok {
 			return m, cmd
 		}
 		var cmds []tea.Cmd
@@ -972,7 +1013,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Anything else is a message one of the form's fields sent itself,
 		// pasted text or a cursor blink for the jump box, or a message of
 		// the comment box or of a picture, which get every one of them.
-		cmd := tea.Batch(m.composerPass(msg), m.picturePass(msg))
+		cmd := tea.Batch(m.composerPass(msg), m.bodyPass(msg), m.picturePass(msg))
 		if m.form != nil {
 			_, formCmd := m.formUpdate(msg)
 			return m, tea.Batch(formCmd, cmd)
@@ -1080,6 +1121,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openInBrowser()
 	case "c":
 		return m.writeComment()
+	case "e":
+		return m.editBody()
 	case "n":
 		return m.newTicket()
 	}
@@ -1259,6 +1302,10 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 			if tab := m.tabs[m.activeTab]; n >= 0 && n < len(tab.files) {
 				return m.openAttachment(tab.src, tab.t, tab.files[n])
 			}
+		}
+	case idPart:
+		if m.activeTab >= 0 && m.activeTab < len(m.tabs) {
+			m.showPart(m.tabs[m.activeTab], n)
 		}
 	case idCommentOrder:
 		src := m.shownSource()

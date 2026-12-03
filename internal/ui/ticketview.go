@@ -80,6 +80,13 @@ type ticketTab struct {
 	mainBox     int
 	mainWidth   int
 	mainLoading bool
+	// mainSplit is whether the cached column leaves the description out,
+	// as it does for a ticket whose description is edited in place.
+	mainSplit bool
+
+	// part is the part on screen of a ticket whose description is edited
+	// in place: the description, or the rest of the ticket.
+	part int
 
 	// fields are the names of the fields that can be clicked in the last
 	// frame drawn. A field layer's index points into it.
@@ -136,6 +143,11 @@ type labelLine struct {
 	// among the ticket's.
 	link   bool
 	linked int
+
+	// part marks the switch to part number partN of a ticket whose
+	// description is edited in place.
+	part  bool
+	partN int
 }
 
 // set replaces the ticket and drops the rendered cache.
@@ -190,8 +202,10 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 			button(layerID(idAction, i), src.actions[i].Name)
 		}
 	}
-	if tab.loading {
-		layers = append(layers, lipgloss.NewLayer(s.Faint.Render("loading...")).X(x).Y(a.y).Z(zScenery))
+	// The word is left out where the buttons leave it no room: a layer that
+	// passes the edge of the pane makes the frame wider than the pane.
+	if note := s.Faint.Render("loading..."); tab.loading && x+lipgloss.Width(note) <= a.x+a.w {
+		layers = append(layers, lipgloss.NewLayer(note).X(x).Y(a.y).Z(zScenery))
 	}
 
 	body := ticketBody(a)
@@ -237,6 +251,8 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 				id = layerID(idAction, l.action)
 			case l.link:
 				id = layerID(idLink, l.linked)
+			case l.part:
+				id = layerID(idPart, l.partN)
 			case l.act:
 				id = layerID(idSection, len(tab.sectHits))
 				tab.sectHits = append(tab.sectHits, sectHit{l.sect, l.sline})
@@ -253,11 +269,11 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 		return offset
 	}
 
-	c, lines, labels, head, box := tab.boxedColumn(m, a)
-	if len(head) > 0 {
-		_, titleLabels := tab.titleLines(m, body.w)
-		column(area{body.x, body.y, body.w, len(head)}, head, titleLabels, 0)
+	col, box := tab.boxedColumn(m, a)
+	if len(col.head) > 0 {
+		column(area{body.x, body.y, body.w, len(col.head)}, col.head, col.headLabels, 0)
 	}
+	c := col.a
 	if c.h <= 0 {
 		return layers
 	}
@@ -265,9 +281,15 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	if box.on {
 		layers = append(layers, m.composerLayers(tab.src, tab.t, box)...)
 	}
-	tab.offset = column(c, lines, labels, tab.offset)
-	tab.mainArea = c
-	if head == nil {
+	if col.editor {
+		// The editor scrolls its own text. The column keeps the place it
+		// has among the comments.
+		column(c, col.lines, nil, 0)
+	} else {
+		tab.offset = column(c, col.lines, col.labels, tab.offset)
+		tab.mainArea = c
+	}
+	if !col.side {
 		return layers
 	}
 
@@ -283,64 +305,129 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	return layers
 }
 
+// mainCol is the main column of a ticket view: what scrolls, and what stays
+// in place over it.
+type mainCol struct {
+	// a is where the column is. It has no height when the pane has no
+	// room for a ticket.
+	a      area
+	lines  []string
+	labels []labelLine
+	// head holds the lines that stay in place over the column, with what
+	// can be clicked in them. A pane too narrow or too short for that has
+	// none, and the title scrolls with the rest.
+	head       []string
+	headLabels []labelLine
+	// side says the sidebar is beside the column. Without it the sidebar
+	// is among the lines of the column.
+	side bool
+	// box is the line the comment box goes before, or -1 for a column
+	// that has none.
+	box int
+	// editor says the column is the editor of the description: a is the
+	// rectangle the editor is drawn in, and the lines are what its cells
+	// hold under the image.
+	editor bool
+}
+
 // boxedColumn is mainColumn with the comment box in it. The box has its
 // lines among those of the column and scrolls with them, and the labels
 // after it are moved down by its lines.
-func (tab *ticketTab) boxedColumn(m *Model, a area) (c area, lines []string, labels []labelLine, head []string, box boxPlace) {
-	c, lines, labels, head, at := tab.mainColumn(m, a)
-	if c.h <= 0 {
-		return c, lines, labels, head, box
+func (tab *ticketTab) boxedColumn(m *Model, a area) (mainCol, boxPlace) {
+	col := tab.mainColumn(m, a)
+	if col.a.h <= 0 || col.box < 0 {
+		return col, boxPlace{}
 	}
-	if box = tab.placeBox(m, c, len(lines), at); box.on {
-		lines = slices.Concat(lines[:at], m.styles.composerLines(c.w, box.rows), lines[at:])
-		labels = slices.Clone(labels)
-		for i := range labels {
-			if labels[i].line >= at {
-				labels[i].line += box.rows + boxLines
+	at := col.box
+	box := tab.placeBox(m, col.a, len(col.lines), at)
+	if box.on {
+		col.lines = slices.Concat(col.lines[:at], m.styles.composerLines(col.a.w, box.rows), col.lines[at:])
+		col.labels = slices.Clone(col.labels)
+		for i := range col.labels {
+			if col.labels[i].line >= at {
+				col.labels[i].line += box.rows + boxLines
 			}
 		}
 	}
-	return c, lines, labels, head, box
+	return col, box
 }
 
 // mainColumn is the scrolling column that holds the main fields of the
-// ticket: its area, its lines and labels, and the line the comment box
-// goes before. In a narrow pane the column is the whole body, and head is
-// nil. In a wide one head is the title, which stays in place over the
-// column, and the sidebar is beside it. The area has no height when the
-// pane has no room for a ticket.
-func (tab *ticketTab) mainColumn(m *Model, a area) (c area, lines []string, labels []labelLine, head []string, at int) {
+// ticket. In a narrow pane the column is the whole body and nothing stays
+// in place over it. In a wide one the title stays in place, and the
+// sidebar is beside the column.
+//
+// A ticket whose description is edited in place (ticketTab.edits) has two
+// parts, and a row of switches under the title that stays in place with
+// it. The description is one part: the column is then the editor, which
+// fills it. The other part is the rest of the ticket, with the comments
+// and the comment box, and in a narrow pane the sidebar.
+func (tab *ticketTab) mainColumn(m *Model, a area) mainCol {
 	body := ticketBody(a)
 	if body.h <= 0 || body.w <= 0 {
-		return area{}, nil, nil, nil, -1
+		return mainCol{box: -1}
 	}
 	title, titleLabels := tab.titleLines(m, body.w)
+	wide := body.w >= sideBySideWidth
+	if tab.edits(m) {
+		head, headLabels := tab.partRow(m, title, titleLabels, body.w)
+		if body.h-len(head) >= minColumnRows {
+			col := mainCol{head: head, headLabels: headLabels, side: wide, box: -1}
+			col.a = area{x: body.x, y: body.y + len(head), w: body.w, h: body.h - len(head)}
+			if wide {
+				col.a.w = body.w - tab.sideWidth(m) - 3
+			}
+			if tab.part == partBody {
+				col.editor = true
+				col.lines = m.bodyLines(tab, col.a)
+				return col
+			}
+			col.lines, col.labels = tab.mainLines(m, col.a.w, true)
+			col.box = tab.mainBox
+			if !wide {
+				side, sideLabels := tab.sidebarLines(m, body.w)
+				col.lines, col.labels = stack(nil, nil, side, sideLabels, col.lines, col.labels)
+				col.box += len(side)
+			}
+			return col
+		}
+	}
 	// A pane too short to hold the title over a column of its own scrolls
 	// the title with the rest, as a narrow one does.
-	if body.w < sideBySideWidth || body.h-len(title) < minColumnRows {
-		lines, labels = title, titleLabels
+	if !wide || body.h-len(title) < minColumnRows {
 		side, sideLabels := tab.sidebarLines(m, body.w)
-		main, mainLabels := tab.mainLines(m, body.w)
-		at = len(lines) + len(side) + tab.mainBox
-		for _, part := range []struct {
-			lines  []string
-			labels []labelLine
-		}{{side, sideLabels}, {main, mainLabels}} {
-			for _, l := range part.labels {
-				l.line += len(lines)
-				labels = append(labels, l)
-			}
-			lines = append(lines, part.lines...)
-		}
-		return body, lines, labels, nil, at
+		main, mainLabels := tab.mainLines(m, body.w, false)
+		col := mainCol{a: body, box: len(title) + len(side) + tab.mainBox}
+		col.lines, col.labels = stack(title, titleLabels, side, sideLabels, main, mainLabels)
+		return col
 	}
-	head = title
+	head := title
 	if head == nil {
 		head = []string{}
 	}
-	c = area{x: body.x, y: body.y + len(head), w: body.w - tab.sideWidth(m) - 3, h: body.h - len(head)}
-	lines, labels = tab.mainLines(m, c.w)
-	return c, lines, labels, head, tab.mainBox
+	col := mainCol{head: head, headLabels: titleLabels, side: true}
+	col.a = area{x: body.x, y: body.y + len(head), w: body.w - tab.sideWidth(m) - 3, h: body.h - len(head)}
+	col.lines, col.labels = tab.mainLines(m, col.a.w, false)
+	col.box = tab.mainBox
+	return col
+}
+
+// stack puts the lines of three parts of a column one under the other, and
+// moves the labels of each part down to where its lines are.
+func stack(a []string, al []labelLine, b []string, bl []labelLine, c []string, cl []labelLine) ([]string, []labelLine) {
+	var lines []string
+	var labels []labelLine
+	for _, part := range []struct {
+		lines  []string
+		labels []labelLine
+	}{{a, al}, {b, bl}, {c, cl}} {
+		for _, l := range part.labels {
+			l.line += len(lines)
+			labels = append(labels, l)
+		}
+		lines = append(lines, part.lines...)
+	}
+	return lines, labels
 }
 
 // pad extends a styled line with spaces to w cells.
@@ -400,10 +487,11 @@ func (tab *ticketTab) titleLines(m *Model, w int) ([]string, []labelLine) {
 
 // mainLines is the main column: the profile's main fields in order under a
 // rule each, then the comments when the profile asks for them. The title
-// is drawn by titleLines.
-func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
+// is drawn by titleLines. With split set the description is left out: the
+// ticket shows it in an editor of its own.
+func (tab *ticketTab) mainLines(m *Model, w int, split bool) ([]string, []labelLine) {
 	src := tab.src
-	if tab.main != nil && tab.mainWidth == w && tab.mainLoading == tab.loading {
+	if tab.main != nil && tab.mainWidth == w && tab.mainLoading == tab.loading && tab.mainSplit == split {
 		return tab.main, tab.mainLabels
 	}
 	s := m.styles
@@ -450,7 +538,7 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 		return out
 	}
 	for _, name := range src.prof.Ticket.Main {
-		if name == ticket.FieldTitle || !tab.shows(name) {
+		if name == ticket.FieldTitle || !tab.shows(name) || split && name == ticket.FieldBody {
 			continue
 		}
 		value := tab.t.Field(name).String()
@@ -563,7 +651,7 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 			tab.mainBox = len(lines)
 		}
 	}
-	tab.main, tab.mainLabels, tab.mainWidth, tab.mainLoading = lines, labels, w, tab.loading
+	tab.main, tab.mainLabels, tab.mainWidth, tab.mainLoading, tab.mainSplit = lines, labels, w, tab.loading, split
 	m.drawnWidth.Store(int64(w))
 	return lines, labels
 }
