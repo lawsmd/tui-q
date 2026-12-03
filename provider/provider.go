@@ -156,6 +156,37 @@ type Finder interface {
 	Find(ctx context.Context, id, field, query string) ([]ticket.Ticket, error)
 }
 
+// Creator is a Provider that can make a ticket. The interface offers a
+// control for a new ticket on the queues of a provider that implements it.
+type Creator interface {
+	// NewFields returns the fields a new ticket is asked for, in the
+	// order to ask them, and the values to start them at. A field with
+	// Required set must be given.
+	NewFields(ctx context.Context) (specs []ticket.FieldSpec, defaults map[string]ticket.Value, err error)
+	// Create makes a ticket from values, keyed by the Name of each field
+	// NewFields returned. The ticket it returns has its ID and Key at
+	// least.
+	Create(ctx context.Context, values map[string]ticket.Value) (ticket.Ticket, error)
+}
+
+// Watcher is a Provider whose tickets other programs change while the
+// interface shows them, and which can tell cheaply that they have. The
+// interface asks on a timer and reads its queues again when the answer
+// differs from the last.
+type Watcher interface {
+	// Stamp returns a value that differs once any ticket has been made,
+	// changed or removed since the last call, whoever did it.
+	Stamp(ctx context.Context) (string, error)
+}
+
+// Owner is a Provider that can tell, without the network, that a key,
+// number or link names one of its own tickets. With more than one
+// provider in an interface, a provider that owns what was typed is asked
+// to Resolve it before any other.
+type Owner interface {
+	Owns(input string) bool
+}
+
 // AttachmentReader is a Provider that can read the files on a ticket. The
 // interface opens an attachment only for a provider that implements it.
 type AttachmentReader interface {

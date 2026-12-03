@@ -90,6 +90,8 @@ type Provider struct {
 	// touches holds the latest change made by the first of People to each
 	// ticket, by ticket ID.
 	touches map[string]touch
+	// touched counts the changes made through Touch and Edit.
+	touched int
 }
 
 // touch is one change the fake keeps for Recent.
@@ -469,4 +471,104 @@ func (p *Provider) Recent(ctx context.Context, since time.Time) ([]provider.Touc
 		}
 	}
 	return out, nil
+}
+
+// The provider makes tickets, and says when its tickets have changed.
+var (
+	_ provider.Creator = (*Provider)(nil)
+	_ provider.Watcher = (*Provider)(nil)
+)
+
+// Types are the kinds of ticket a new one can be.
+var Types = []string{"Bug", "Task"}
+
+// NewFields asks for a title, a type and a priority.
+func (p *Provider) NewFields(ctx context.Context) ([]ticket.FieldSpec, map[string]ticket.Value, error) {
+	if err := p.wait(ctx); err != nil {
+		return nil, nil, err
+	}
+	specs := []ticket.FieldSpec{
+		{Name: ticket.FieldTitle, Label: "Title", Kind: ticket.KindText, Required: true},
+		{Name: ticket.FieldType, Label: "Type", Kind: ticket.KindSelect, Required: true, Options: options(Types)},
+		{Name: ticket.FieldPriority, Label: "Priority", Kind: ticket.KindSelect, Required: true, Options: options(Priorities)},
+	}
+	defaults := map[string]ticket.Value{
+		ticket.FieldType:     ticket.Text(Types[1]),
+		ticket.FieldPriority: ticket.Text(Priorities[1]),
+	}
+	return specs, defaults, nil
+}
+
+// Create adds an open ticket with the next number of the demo project.
+func (p *Provider) Create(ctx context.Context, values map[string]ticket.Value) (ticket.Ticket, error) {
+	if err := p.wait(ctx); err != nil {
+		return ticket.Ticket{}, err
+	}
+	if p.FailWrites != nil {
+		return ticket.Ticket{}, p.FailWrites
+	}
+	title := strings.TrimSpace(values[ticket.FieldTitle].String())
+	if title == "" {
+		return ticket.Ticket{}, fmt.Errorf("a ticket needs a title")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, t := range p.tickets {
+		if _, num, ok := strings.Cut(t.Key, "-"); ok {
+			if v, err := strconv.Atoi(num); err == nil {
+				n = max(n, v)
+			}
+		}
+	}
+	key := fmt.Sprintf("DEMO-%d", n+1)
+	now := time.Now()
+	t := ticket.Ticket{
+		ID: key, Key: key, Title: title, Status: Statuses[0],
+		Type:     values[ticket.FieldType].String(),
+		Priority: values[ticket.FieldPriority].String(),
+		URL:      "https://example.com/browse/" + key,
+		Created:  now, Updated: now,
+	}
+	p.tickets = append(p.tickets, t)
+	return t, nil
+}
+
+// Stamp is the number of tickets, the time of the latest change to one,
+// and the number of calls to Touch.
+func (p *Provider) Stamp(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var latest time.Time
+	for _, t := range p.tickets {
+		if t.Updated.After(latest) {
+			latest = t.Updated
+		}
+	}
+	return fmt.Sprintf("%d %d %d", len(p.tickets), latest.UnixNano(), p.touched), nil
+}
+
+// Touch changes the Stamp, as a change made by another program would. A
+// test that changes a ticket through Edit calls it.
+func (p *Provider) Touch() {
+	p.mu.Lock()
+	p.touched++
+	p.mu.Unlock()
+}
+
+// Edit changes one ticket in place, as another program would: nothing
+// tells the interface but the Stamp.
+func (p *Provider) Edit(id string, change func(*ticket.Ticket)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t, err := p.find(id)
+	if err != nil {
+		return err
+	}
+	change(t)
+	p.touched++
+	return nil
 }

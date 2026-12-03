@@ -106,6 +106,12 @@ type Ticket struct {
 	// whoever its text mentions. Each is listed once. Only a ticket loaded
 	// in full has them.
 	People []User
+
+	// Colour marks the group a ticket belongs to, as "#rrggbb", where a
+	// platform shows tickets of several groups together and each group has
+	// a colour of its own. It is empty for a ticket with none. A row and a
+	// card show it beside the key.
+	Colour string
 }
 
 // AddPerson adds u to People unless it has no ID or name, or is listed.
@@ -249,6 +255,10 @@ const (
 	// KindRichText is formatted text. It can be written from plain
 	// paragraphs, which drops any formatting the old value had.
 	KindRichText = "richtext"
+	// KindMarkdown is text the platform keeps as Markdown, which can be
+	// written back as it was read with nothing lost. A provider gives it
+	// to the body of a ticket that can be edited in place.
+	KindMarkdown = "markdown"
 	KindNumber   = "number"
 	// KindSelect takes one of Options and KindMulti any number of them.
 	KindSelect = "select"

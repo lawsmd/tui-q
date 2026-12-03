@@ -179,3 +179,18 @@ query = "assignee = me"
 		t.Errorf("buckets %+v", b)
 	}
 }
+
+func TestTicketBody(t *testing.T) {
+	base := "[provider]\nkind = \"fake\"\n[[queue]]\nname = \"A\"\n"
+	p, err := Parse(base)
+	if err != nil || p.Ticket.Body != BodyText {
+		t.Fatalf("default body = %q, %v", p.Ticket.Body, err)
+	}
+	p, err = Parse(base + "[ticket]\nbody = \"slate\"\n")
+	if err != nil || p.Ticket.Body != BodySlate {
+		t.Fatalf("body = %q, %v", p.Ticket.Body, err)
+	}
+	if _, err := Parse(base + "[ticket]\nbody = \"html\"\n"); err == nil {
+		t.Error("an unknown way to show the body was taken")
+	}
+}

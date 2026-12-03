@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lawsmd/tui-q/provider"
+	"github.com/lawsmd/tui-q/ticket"
 )
 
 func TestSearch(t *testing.T) {
@@ -132,5 +133,55 @@ func TestAddCommentAppendsAsTheFirstPerson(t *testing.T) {
 	}
 	if err := New(0).AddComment(ctx, "DEMO-999", "", "nobody home"); err == nil {
 		t.Error("a comment on a missing ticket was accepted")
+	}
+}
+
+func TestCreateAddsATicketAndChangesTheStamp(t *testing.T) {
+	p := New(0)
+	ctx := context.Background()
+	before, err := p.Stamp(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	specs, defaults, err := p.NewFields(ctx)
+	if err != nil || len(specs) == 0 {
+		t.Fatalf("NewFields = %v, %v", specs, err)
+	}
+	values := map[string]ticket.Value{ticket.FieldTitle: ticket.Text("A new one")}
+	for name, v := range defaults {
+		values[name] = v
+	}
+	made, err := p.Create(ctx, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made.Key != "DEMO-113" || made.Status != Statuses[0] {
+		t.Errorf("made %s in %q", made.Key, made.Status)
+	}
+	got, err := p.Get(ctx, made.ID)
+	if err != nil || got.Title != "A new one" {
+		t.Errorf("Get = %q, %v", got.Title, err)
+	}
+	after, _ := p.Stamp(ctx)
+	if after == before {
+		t.Error("the stamp did not change when a ticket was made")
+	}
+	if _, err := p.Create(ctx, map[string]ticket.Value{}); err == nil {
+		t.Error("a ticket with no title was made")
+	}
+}
+
+func TestStampChangesWithAnOutsideEdit(t *testing.T) {
+	p := New(0)
+	ctx := context.Background()
+	before, _ := p.Stamp(ctx)
+	if again, _ := p.Stamp(ctx); again != before {
+		t.Error("the stamp changed with nothing done")
+	}
+	if err := p.Edit("DEMO-101", func(tk *ticket.Ticket) { tk.Title = "Changed outside" }); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := p.Stamp(ctx); after == before {
+		t.Error("the stamp did not change with an outside edit")
 	}
 }

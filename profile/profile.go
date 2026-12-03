@@ -138,7 +138,19 @@ type TicketView struct {
 	// Links lists the tickets a ticket is linked to in the sidebar when
 	// true, each under what it is to the ticket.
 	Links bool `toml:"links"`
+	// Body is how the description of a ticket is shown: BodyText, as
+	// text drawn by the interface, or BodySlate, in an editor that fills
+	// the main column and writes what is typed in it back to the ticket.
+	// The editor is used only for a ticket whose body is Markdown that
+	// can be edited (ticket.KindMarkdown); any other is shown as text.
+	Body string `toml:"body"`
 }
+
+// Ways to show the description of a ticket.
+const (
+	BodyText  = "text"
+	BodySlate = "slate"
+)
 
 // Field describes a field beyond the built-in ones.
 type Field struct {
@@ -223,6 +235,11 @@ func Load(embedded string) (*Profile, error) {
 	return Parse(embedded)
 }
 
+// Check fills in the defaults of a profile built from parts, and reports
+// what is wrong with it. Parse has already done so for the profile it
+// returns.
+func (p *Profile) Check() error { return p.finish() }
+
 func (p *Profile) finish() error {
 	if p.Provider.Kind == "" {
 		return fmt.Errorf("profile: [provider] kind is required")
@@ -300,6 +317,13 @@ func (p *Profile) finish() error {
 	}
 	if len(p.Ticket.Sidebar) == 0 {
 		p.Ticket.Sidebar = []string{ticket.FieldStatus, ticket.FieldType, ticket.FieldAssignee, ticket.FieldPriority}
+	}
+	switch p.Ticket.Body {
+	case "":
+		p.Ticket.Body = BodyText
+	case BodyText, BodySlate:
+	default:
+		return fmt.Errorf("profile: [ticket] body %q is not %q or %q", p.Ticket.Body, BodyText, BodySlate)
 	}
 	return nil
 }
