@@ -15,10 +15,15 @@ import (
 
 // Ticket view layout limits.
 const (
-	// The sidebar beside the main column is as wide as its widest label,
-	// value or button, within these bounds. Longer text wraps.
-	sidebarMinWidth = 18
-	sidebarMaxWidth = 32
+	// The sidebar beside the main column is as wide as its widest label
+	// or word, within these bounds. Longer text wraps.
+	sidebarMinWidth = 16
+	sidebarMaxWidth = 24
+	// sideValueRows is the most lines one value of a sidebar field wraps
+	// onto, and sideTitleRows the most the title of a linked ticket does.
+	// Longer text is cut.
+	sideValueRows = 3
+	sideTitleRows = 2
 	// The sidebar sits beside the main column at this width and above, and
 	// over it below.
 	sideBySideWidth = 90
@@ -622,7 +627,7 @@ func (tab *ticketTab) sidebarLines(m *Model, w int) ([]string, []labelLine) {
 		}
 		lines = append(lines, text)
 		for _, value := range tab.sideValues(m, name) {
-			lines = append(lines, strings.Split(lipgloss.Wrap(value, w, ""), "\n")...)
+			lines = append(lines, wrapCut(value, w, sideValueRows)...)
 		}
 		lines = append(lines, "")
 	}
@@ -685,20 +690,24 @@ func linkGroups(links []ticket.Link) [][]int {
 	return groups
 }
 
-// linkKey is the line of a linked ticket that names it: its key, which
-// can be clicked, and its status after it.
-func (tab *ticketTab) linkKey(m *Model, l ticket.Link, w int) (key, line string) {
+// linkKey is the lines of a linked ticket that name it: its key, which
+// can be clicked, and its status after it, or on the next line, cut to the
+// width, when it does not fit beside the key.
+func (tab *ticketTab) linkKey(m *Model, l ticket.Link, w int) (key string, lines []string) {
 	key = m.styles.CardKey.Render(ansi.Truncate(l.Key, w, "…"))
-	if rest := w - lipgloss.Width(key) - 2; l.Status != "" && rest > 0 {
-		return key, key + "  " + ansi.Truncate(l.Status, rest, "…")
+	switch {
+	case l.Status == "":
+		return key, []string{key}
+	case lipgloss.Width(key)+2+lipgloss.Width(l.Status) <= w:
+		return key, []string{key + "  " + l.Status}
 	}
-	return key, key
+	return key, []string{key, ansi.Truncate(l.Status, w, "…")}
 }
 
 // linkLines adds the tickets this one is linked to under a rule of their
 // own: each relation as a label, and under it the tickets that have it,
-// the key and status of each on one line and its title, cut to the width,
-// on the next. A click on a key opens that ticket in a tab.
+// the key and status of each and its title on up to
+// sideTitleRows lines under it. A click on a key opens that ticket in a tab.
 func (tab *ticketTab) linkLines(m *Model, w int, lines []string, labels []labelLine) ([]string, []labelLine) {
 	if !tab.showsLinks(m) {
 		return lines, labels
@@ -709,11 +718,11 @@ func (tab *ticketTab) linkLines(m *Model, w int, lines []string, labels []labelL
 		lines = append(lines, s.Label.Render(fit(relationOf(tab.t.Links[group[0]]), w)))
 		for _, i := range group {
 			l := tab.t.Links[i]
-			key, line := tab.linkKey(m, l, w)
+			key, named := tab.linkKey(m, l, w)
 			labels = append(labels, labelLine{link: true, linked: i, line: len(lines), text: key})
-			lines = append(lines, line)
-			if l.Title != "" {
-				lines = append(lines, s.Faint.Render(fit(l.Title, w)))
+			lines = append(lines, named...)
+			for _, part := range wrapCut(l.Title, w, sideTitleRows) {
+				lines = append(lines, s.Faint.Render(part))
 			}
 		}
 		lines = append(lines, "")
@@ -781,9 +790,11 @@ func (tab *ticketTab) inSidebar(m *Model, a ext.Action) bool {
 }
 
 // sideWidth is the width of the sidebar beside the main column: that of
-// its widest rule title, label, value, clickable line, button word or
-// line of a linked ticket, between sidebarMinWidth and sidebarMaxWidth. A plain line of an
-// instance's section counts by its longest word, since it wraps.
+// its widest rule title, label, clickable line or key of a linked ticket,
+// or of the longest word of a value, a button or a plain line of an
+// instance's section, which wrap, between sidebarMinWidth and
+// sidebarMaxWidth. The status and title of a linked ticket do not count:
+// they are cut or wrapped to the width.
 func (tab *ticketTab) sideWidth(m *Model) int {
 	need := 0
 	fits := func(n int) { need = max(need, n) }
@@ -811,7 +822,7 @@ func (tab *ticketTab) sideWidth(m *Model) int {
 		}
 		fits(lipgloss.Width(label))
 		for _, v := range tab.sideValues(m, name) {
-			fits(lipgloss.Width(v))
+			fits(longestWord(v))
 		}
 	}
 	for _, i := range m.actionsFor(tab.t) {
@@ -823,13 +834,31 @@ func (tab *ticketTab) sideWidth(m *Model) int {
 		fits(ruleIndent + 2 + lipgloss.Width(linksSection))
 		for _, l := range tab.t.Links {
 			fits(lipgloss.Width(relationOf(l)))
-			fits(lipgloss.Width(l.Title))
-			if l.Status != "" {
-				fits(lipgloss.Width(l.Key) + 2 + lipgloss.Width(l.Status))
-			}
+			fits(lipgloss.Width(l.Key))
 		}
 	}
 	return clamp(need, sidebarMinWidth, sidebarMaxWidth)
+}
+
+// wrapCut wraps text to w columns at spaces, and cuts it to rows lines
+// with an ellipsis at the end of the last when it runs longer. A word wider
+// than w is broken.
+func wrapCut(text string, w, rows int) []string {
+	if text == "" || w <= 0 {
+		return nil
+	}
+	text = strings.NewReplacer("\r\n", " ", "\n", " ", "\t", " ").Replace(text)
+	lines := strings.Split(lipgloss.Wrap(text, w, ""), "\n")
+	if len(lines) <= rows {
+		return lines
+	}
+	lines = lines[:rows]
+	last := strings.TrimRight(lines[rows-1], " ")
+	if lipgloss.Width(last) >= w {
+		last = ansi.Truncate(last, w-1, "")
+	}
+	lines[rows-1] = last + "…"
+	return lines
 }
 
 // longestWord is the width of the widest word of text.

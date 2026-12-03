@@ -22,8 +22,9 @@ import (
 const (
 	// pickRows is the most search results the box lists at once.
 	pickRows = 8
-	// pickMaxWidth is the widest the box grows when the field it edits
-	// is in a column wider than the sidebar.
+	// pickMinWidth and pickMaxWidth bound the width of the box, which is
+	// that of the column the field it edits is in.
+	pickMinWidth = 32
 	pickMaxWidth = 48
 	// pickTicketWidth is the width of the box when it lists tickets, each
 	// a key and a title on one line.
@@ -407,7 +408,7 @@ func (m *Model) pickerLayers() []*lipgloss.Layer {
 			p.at = at
 		}
 	}
-	w := clamp(p.at.w, min(sidebarMaxWidth, m.w), min(pickMaxWidth, m.w))
+	w := clamp(p.at.w, min(pickMinWidth, m.w), min(pickMaxWidth, m.w))
 	if p.one {
 		w = min(pickTicketWidth, m.w)
 	}

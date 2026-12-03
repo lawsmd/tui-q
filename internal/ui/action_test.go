@@ -265,7 +265,36 @@ func TestSidebarWidthFollowsItsContent(t *testing.T) {
 	}
 	tab.t.Fields = map[string]ticket.Value{"labels": ticket.Text(strings.Repeat("x", 80))}
 	if got := tab.sideWidth(m); got != sidebarMaxWidth {
-		t.Errorf("width %d with a long value, want %d", got, sidebarMaxWidth)
+		t.Errorf("width %d with a long word, want %d", got, sidebarMaxWidth)
+	}
+	// A long value of short words wraps and does not widen the sidebar.
+	long := strings.Repeat("North Region Office ", 10)
+	tab.t.Fields = map[string]ticket.Value{"labels": ticket.Text(long)}
+	if got := tab.sideWidth(m); got != w {
+		t.Errorf("width %d with a long value of short words, want %d", got, w)
+	}
+	lines, _ = tab.sidebarLines(m, w)
+	text := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(text, "North") || !strings.Contains(text, "…") {
+		t.Errorf("the long value is not wrapped and cut\n%s", text)
+	}
+}
+
+func TestWrapCutStopsAtItsRows(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		w    int
+		want string
+	}{
+		{"", 10, ""},
+		{"short", 10, "short"},
+		{"one two three", 8, "one two|three"},
+		{"one two three four five six", 8, "one two|three…"},
+		{"abcdefghij abcdefghij", 5, "abcde|fghi…"},
+	} {
+		if got := strings.Join(wrapCut(c.text, c.w, 2), "|"); got != c.want {
+			t.Errorf("wrapCut(%q, %d) = %q, want %q", c.text, c.w, got, c.want)
+		}
 	}
 }
 

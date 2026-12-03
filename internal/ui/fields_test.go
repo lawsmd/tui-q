@@ -94,7 +94,7 @@ func TestTicketFieldIsPickedFromASearch(t *testing.T) {
 	if got := parent(); got.ID != "DEMO-104" || got.Text != "DEMO-104  Webhook retries stop after the first failure" {
 		t.Fatalf("parent = %+v", got)
 	}
-	if out := sidebarText(m); !strings.Contains(out, "DEMO-104  Webhook retries") {
+	if out := sidebarText(m); !strings.Contains(out, "DEMO-104  Webhook") {
 		t.Fatalf("sidebar does not show the parent\n%s", out)
 	}
 
