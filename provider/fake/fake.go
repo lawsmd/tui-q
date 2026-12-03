@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lawsmd/tui-q/internal/query"
 	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/ticket"
 )
@@ -120,14 +121,13 @@ func (p *Provider) wait(ctx context.Context) error {
 	}
 }
 
-// Search understands an empty query (every ticket) and "name=value" terms
-// joined by "and", matched without regard to case. A value of "*" matches
-// anything non-empty and an empty value matches only an empty field.
-func (p *Provider) Search(ctx context.Context, query string) ([]ticket.Ticket, error) {
+// Search understands the queries of internal/query: an empty one (every
+// ticket), or "name=value" and "name!=value" terms joined by "and".
+func (p *Provider) Search(ctx context.Context, text string) ([]ticket.Ticket, error) {
 	if err := p.wait(ctx); err != nil {
 		return nil, err
 	}
-	terms, err := parse(query)
+	terms, err := query.Parse(text)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (p *Provider) Search(ctx context.Context, query string) ([]ticket.Ticket, e
 	defer p.mu.Unlock()
 	var out []ticket.Ticket
 	for _, t := range p.tickets {
-		if matches(t, terms) {
+		if query.Match(t, terms) {
 			out = append(out, t)
 		}
 	}
@@ -163,39 +163,6 @@ func (p *Provider) SearchPage(ctx context.Context, query, cursor string, limit i
 		page.Next = strconv.Itoa(end)
 	}
 	return page, nil
-}
-
-type term struct{ name, value string }
-
-func parse(query string) ([]term, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, nil
-	}
-	var terms []term
-	for _, part := range strings.Split(query, " and ") {
-		name, value, ok := strings.Cut(part, "=")
-		if !ok {
-			return nil, fmt.Errorf("fake query: %q is not name=value", strings.TrimSpace(part))
-		}
-		terms = append(terms, term{strings.TrimSpace(name), strings.TrimSpace(value)})
-	}
-	return terms, nil
-}
-
-func matches(t ticket.Ticket, terms []term) bool {
-	for _, tm := range terms {
-		got := t.Field(tm.name).String()
-		switch {
-		case tm.value == "*":
-			if got == "" {
-				return false
-			}
-		case !strings.EqualFold(got, tm.value):
-			return false
-		}
-	}
-	return true
 }
 
 // Resolve reads a ticket key. A bare number is taken to be in the demo
