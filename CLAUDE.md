@@ -60,7 +60,7 @@ into this repository.
 | `internal/prefs` | settings changed from inside the interface, saved per site |
 | `internal/editor` | the comment box, a slate editor behind the `Box` interface, and a picture drawn in a ticket, behind `Picture` |
 | `internal/drafts` | comments started and not sent, as Markdown, saved per site and ticket |
-| `internal/people` | people mentioned in sent comments, saved per site and offered first after `@` |
+| `internal/people` | people mentioned in sent comments, saved per site and offered after `@` |
 | `internal/attach` | files read from tickets, kept per site in the cache directory |
 | `internal/session` | the tickets open in the tabs of each running interface, kept per site in the cache directory for `tq tabs` |
 | `internal/browser` | opens a URL in the default browser, and a file in the program for its type |

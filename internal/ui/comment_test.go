@@ -555,39 +555,65 @@ func TestLeavingTheTicketKeepsTheDraft(t *testing.T) {
 type mentioner struct {
 	provider.Provider
 	asked []string
+	fail  error
 }
 
 func (p *mentioner) Mentionable(_ context.Context, _, query string) ([]ticket.User, error) {
 	p.asked = append(p.asked, query)
-	return []ticket.User{{ID: "u-7", Name: "Robin Reader"}}, nil
+	if p.fail != nil {
+		return nil, p.fail
+	}
+	return []ticket.User{{ID: "u-7", Name: "Robin Reader"}, {ID: "u-1", Name: "Rowan Kept"}}, nil
 }
 
-func TestMentionsOfferPeopleMentionedBeforeWithoutASearch(t *testing.T) {
-	known := people.Open("")
-	prov := &mentioner{Provider: fake.New(0)}
-	find := mentions(prov, known, "DEMO-101")
-	ctx := context.Background()
-
-	// With nobody kept, the provider's own search for mentions is asked.
-	got, err := find(ctx, "ro")
-	if err != nil || len(got) != 1 || got[0].ID != "u-7" || len(prov.asked) != 1 {
-		t.Fatalf("found %+v, %v after asking %v", got, err, prov.asked)
+func ids(users []ticket.User) string {
+	var out []string
+	for _, u := range users {
+		out = append(out, u.ID)
 	}
+	return strings.Join(out, " ")
+}
+
+func TestMentionsOfferTheTicketThenKeptThenTheSearch(t *testing.T) {
+	known := people.Open("")
 	if err := known.Note(ticket.User{ID: "u-1", Name: "Rowan Kept"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"", "ro"} {
-		got, err = find(ctx, query)
-		if err != nil || len(got) != 1 || got[0].ID != "u-1" {
-			t.Fatalf("query %q found %+v, %v", query, got, err)
-		}
+	prov := &mentioner{Provider: fake.New(0)}
+	on := &crowd{}
+	find := mentions(prov, known, "DEMO-101", on)
+	ctx := context.Background()
+
+	// A blank query offers who is known without a search.
+	if got, err := find(ctx, ""); err != nil || ids(got) != "u-1" || len(prov.asked) != 0 {
+		t.Fatalf("blank query found %q, %v after asking %v", ids(got), err, prov.asked)
 	}
-	if len(prov.asked) != 1 {
-		t.Fatalf("a kept person matched, and the provider was still asked: %v", prov.asked)
+	// A kept person who matches does not stop the search: someone else of
+	// that name may be on the ticket or the site.
+	if got, _ := find(ctx, "ro"); ids(got) != "u-1 u-7" || len(prov.asked) != 1 {
+		t.Fatalf("found %q after asking %v", ids(got), prov.asked)
 	}
-	// A name nobody kept matches goes to the provider.
-	if got, _ = find(ctx, "rob"); len(got) != 1 || got[0].ID != "u-7" || len(prov.asked) != 2 {
-		t.Fatalf("found %+v after asking %v", got, prov.asked)
+	// The same query again is answered from what the search gave.
+	if got, _ := find(ctx, "RO "); ids(got) != "u-1 u-7" || len(prov.asked) != 1 {
+		t.Fatalf("found %q after asking %v", ids(got), prov.asked)
+	}
+
+	// The people of the ticket come first, once the ticket has them.
+	on.set([]ticket.User{{ID: "u-9", Name: "Rory Commenter"}, {ID: "u-3", Name: "Ann Other"}})
+	if got, _ := find(ctx, "ro"); ids(got) != "u-9 u-1 u-7" {
+		t.Fatalf("found %q", ids(got))
+	}
+	if got, _ := find(ctx, ""); ids(got) != "u-9 u-3 u-1" {
+		t.Fatalf("blank query found %q", ids(got))
+	}
+
+	// A failed search still offers the people already found.
+	prov.fail = errors.New("the site said no")
+	if got, err := find(ctx, "rory"); err != nil || ids(got) != "u-9" {
+		t.Fatalf("found %q, %v", ids(got), err)
+	}
+	if _, err := find(ctx, "zed"); err == nil {
+		t.Fatal("a failed search with nobody found gave no error")
 	}
 }
 

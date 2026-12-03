@@ -17,8 +17,9 @@ looks.
 - Windows, macOS and Linux.
 - Writes in the first version: status transitions, assignment and field edits, custom
   actions. Every ticket has "open in browser".
-- The sidebar is as wide as its widest label, value or button, between 18 and 32
-  cells, and longer text wraps. A list value shows one item to a line.
+- The sidebar is as wide as its widest label or word, between 16 and 24 cells, and
+  longer text wraps. A value wraps onto at most 3 lines and the title of a linked ticket
+  onto 2, and the rest is cut. A list value shows one item to a line.
 - A code block in a ticket wraps a long line onto as many rows as it needs.
 - A list of tags opens the tag box under the field's label, reaching left out of a
   narrow sidebar. It
@@ -224,8 +225,9 @@ and `ToTicket`, so an instance can build a queue of its own from them.
 - On Jira, `@` searches the people who can see the issue (`provider.Mentioner`), and the
   editor writes the mention as a `mention` node with the account ID.
 - The people mentioned in a sent comment are kept per site (`internal/people`, at most
-  50, most recent first). `@` lists the ones that match what is typed and asks the
-  platform only when none does.
+  50, most recent first). `@` lists the people of the ticket (`Ticket.People`) that
+  match what is typed, then the kept ones that match, then what the platform finds.
+  Each answer of the platform is kept while the box is open.
 - What is typed is kept as a draft per ticket, as Markdown, in the user's configuration
   directory. Leaving the ticket or quitting closes the box and keeps the draft. `discard`
   removes it, and so does sending.

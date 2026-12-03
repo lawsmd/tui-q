@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -44,6 +45,8 @@ type composer struct {
 	id, key string
 	// box is the editor, or nil until it has opened.
 	box editor.Box
+	// crowd is the people of the ticket, offered first after "@".
+	crowd *crowd
 	// rect is where the box was last placed and covered whether it was
 	// last told that it cannot draw.
 	rect    area
@@ -170,7 +173,8 @@ func (m *Model) openComposer(t ticket.Ticket) tea.Cmd {
 	}
 	m.closeComposer(true)
 	draft := m.drafts.Get(t.ID)
-	m.composer = &composer{id: t.ID, key: t.Key, filled: strings.TrimSpace(draft) != ""}
+	m.composer = &composer{id: t.ID, key: t.Key, filled: strings.TrimSpace(draft) != "", crowd: &crowd{}}
+	m.composer.crowd.set(t.People)
 	open := m.openEditor
 	cfg := editor.Config{
 		Format:     cm.CommentFormat(),
@@ -180,7 +184,7 @@ func (m *Model) openComposer(t ticket.Ticket) tea.Cmd {
 		Background: m.styles.ComposerBack,
 		// The editor calls this from its own goroutine while the user
 		// types a name, so it does not go through the operation runner.
-		Mentions: mentions(m.prov, m.people, t.ID),
+		Mentions: mentions(m.prov, m.people, t.ID, m.composer.crowd),
 	}
 	// Opening starts a page in a browser, which takes too long for Update.
 	// It waits for the box before it to have closed: a box that closes
@@ -196,18 +200,84 @@ func (m *Model) openComposer(t ticket.Ticket) tea.Cmd {
 }
 
 // mentions returns what finds the people offered after "@" in a comment on
-// one ticket. People mentioned before are offered without asking the
-// platform, which is asked only when none of them match what was typed.
-func mentions(prov provider.Provider, known *people.Store, id string) func(context.Context, string) ([]ticket.User, error) {
-	return func(ctx context.Context, query string) ([]ticket.User, error) {
-		if found := known.Match(query); len(found) > 0 {
-			return found, nil
-		}
+// a ticket. The people of the ticket who match what was typed come first,
+// then the people mentioned in comments sent before, then whoever the
+// platform finds, each listed once. The platform is asked about every query
+// but a blank one, and each answer is kept for the life of the box, so
+// typing a name back or again asks nothing. When the platform fails, the
+// people already found are offered.
+func mentions(prov provider.Provider, known *people.Store, id string, on *crowd) func(context.Context, string) ([]ticket.User, error) {
+	search := func(ctx context.Context, query string) ([]ticket.User, error) {
 		if mp, ok := prov.(provider.Mentioner); ok {
 			return mp.Mentionable(ctx, id, query)
 		}
 		return prov.Users(ctx, id, query)
 	}
+	var mu sync.Mutex
+	asked := map[string][]ticket.User{}
+	return func(ctx context.Context, query string) ([]ticket.User, error) {
+		query = strings.ToLower(strings.TrimSpace(query))
+		var out []ticket.User
+		seen := map[string]bool{}
+		add := func(users ...ticket.User) {
+			for _, u := range users {
+				if u.ID != "" && !seen[u.ID] && len(out) < mentionLimit {
+					seen[u.ID] = true
+					out = append(out, u)
+				}
+			}
+		}
+		for _, u := range on.get() {
+			if strings.Contains(strings.ToLower(u.Name), query) {
+				add(u)
+			}
+		}
+		add(known.Match(query)...)
+		if query == "" && len(out) > 0 {
+			return out, nil
+		}
+		mu.Lock()
+		found, ok := asked[query]
+		mu.Unlock()
+		if !ok {
+			var err error
+			if found, err = search(ctx, query); err != nil {
+				if len(out) > 0 {
+					return out, nil
+				}
+				return nil, err
+			}
+			mu.Lock()
+			asked[query] = found
+			mu.Unlock()
+		}
+		add(found...)
+		return out, nil
+	}
+}
+
+// mentionLimit is the most people offered after "@".
+const mentionLimit = 30
+
+// crowd holds the people of the ticket a comment box is open on. The box
+// opens before the ticket has been loaded in full and stays open when the
+// ticket is read again, so syncComposer keeps it up to date, and the editor
+// reads it from its own goroutine.
+type crowd struct {
+	mu   sync.Mutex
+	list []ticket.User
+}
+
+func (c *crowd) set(list []ticket.User) {
+	c.mu.Lock()
+	c.list = list
+	c.mu.Unlock()
+}
+
+func (c *crowd) get() []ticket.User {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.list
 }
 
 // composerOpened takes the editor that openComposer asked for.
@@ -509,6 +579,7 @@ func (m *Model) syncComposer() tea.Cmd {
 		}
 		return m.openComposer(t)
 	}
+	c.crowd.set(t.People)
 	if c.box == nil {
 		return nil
 	}

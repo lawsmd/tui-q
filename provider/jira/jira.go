@@ -208,7 +208,7 @@ func (p *Provider) SearchPage(ctx context.Context, query, cursor string, limit i
 // its links to other issues, and the fields of its edit screen.
 func (p *Provider) Get(ctx context.Context, id string) (ticket.Ticket, error) {
 	path := "/rest/api/3/issue/" + url.PathEscape(id) +
-		"?expand=editmeta&fields=" + url.QueryEscape(strings.Join(p.fieldIDs("description", "comment", "attachment", "issuelinks"), ","))
+		"?expand=editmeta&fields=" + url.QueryEscape(strings.Join(p.fieldIDs("description", "comment", "attachment", "issuelinks", "reporter"), ","))
 	var is issue
 	if err := p.client.Do(ctx, http.MethodGet, path, nil, &is); err != nil {
 		return ticket.Ticket{}, err
@@ -577,35 +577,68 @@ func (p *Provider) toTicket(is issue, byMedia map[string]ticket.Attachment) tick
 			t.Fields[name] = decode(raw)
 		}
 	}
-	if raw, ok := f["comment"]; ok {
-		var block struct {
-			Comments []struct {
-				Author struct {
-					DisplayName string `json:"displayName"`
-				} `json:"author"`
-				Created json.RawMessage `json:"created"`
-				Body    json.RawMessage `json:"body"`
-				// Public is false on an internal note of a service
-				// project, and absent outside one.
-				Public *bool `json:"jsdPublic"`
-			} `json:"comments"`
-		}
-		if json.Unmarshal(raw, &block) == nil {
-			for _, c := range block.Comments {
-				kind := ""
-				if c.Public != nil && !*c.Public {
-					kind = "internal"
-				}
-				t.Comments = append(t.Comments, ticket.Comment{
-					Author:  c.Author.DisplayName,
-					Created: parseTime(c.Created),
-					Body:    adfToMarkdown(c.Body, shown),
-					Kind:    kind,
-				})
+	var block struct {
+		Comments []struct {
+			Author  account         `json:"author"`
+			Created json.RawMessage `json:"created"`
+			Body    json.RawMessage `json:"body"`
+			// Public is false on an internal note of a service
+			// project, and absent outside one.
+			Public *bool `json:"jsdPublic"`
+		} `json:"comments"`
+	}
+	if raw, ok := f["comment"]; ok && json.Unmarshal(raw, &block) == nil {
+		for _, c := range block.Comments {
+			kind := ""
+			if c.Public != nil && !*c.Public {
+				kind = "internal"
 			}
+			t.Comments = append(t.Comments, ticket.Comment{
+				Author:  c.Author.Name,
+				Created: parseTime(c.Created),
+				Body:    adfToMarkdown(c.Body, shown),
+				Kind:    kind,
+			})
+		}
+	}
+	// The people of the issue, for the mentions of the comment box.
+	comments := block.Comments
+	for i := len(comments) - 1; i >= 0; i-- {
+		t.AddPerson(comments[i].Author.user())
+	}
+	for _, name := range []string{"assignee", "reporter"} {
+		var a account
+		if json.Unmarshal(f[name], &a) == nil {
+			t.AddPerson(a.user())
+		}
+	}
+	for _, u := range adfMentions(f["description"]) {
+		t.AddPerson(u)
+	}
+	for i := len(comments) - 1; i >= 0; i-- {
+		for _, u := range adfMentions(comments[i].Body) {
+			t.AddPerson(u)
 		}
 	}
 	return t
+}
+
+// account is a Jira user as an issue names one. Apps and closed accounts
+// are not people to mention.
+type account struct {
+	ID     string `json:"accountId"`
+	Name   string `json:"displayName"`
+	Type   string `json:"accountType"`
+	Active *bool  `json:"active"`
+}
+
+// user returns the account as a person, or no one for an app or a closed
+// account.
+func (a account) user() ticket.User {
+	if (a.Type != "" && a.Type != "atlassian") || (a.Active != nil && !*a.Active) {
+		return ticket.User{}
+	}
+	return ticket.User{ID: a.ID, Name: a.Name}
 }
 
 // decode turns any Jira field value into a Value. Jira fields come as

@@ -99,6 +99,26 @@ type Ticket struct {
 	// Editable describes the fields the platform lets the user change on
 	// this ticket. Only a ticket loaded in full has it.
 	Editable []FieldSpec
+
+	// People are the people taking part in the ticket, with the IDs a
+	// mention in a comment names: whoever wrote a comment, the most recent
+	// first, then whoever the ticket is assigned to or was reported by and
+	// whoever its text mentions. Each is listed once. Only a ticket loaded
+	// in full has them.
+	People []User
+}
+
+// AddPerson adds u to People unless it has no ID or name, or is listed.
+func (t *Ticket) AddPerson(u User) {
+	if u.ID == "" || u.Name == "" {
+		return
+	}
+	for _, p := range t.People {
+		if p.ID == u.ID {
+			return
+		}
+	}
+	t.People = append(t.People, u)
 }
 
 // Link ties a ticket to another ticket.

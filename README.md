@@ -42,12 +42,13 @@ The box then shows the kinds on its border, after its name, and starts on the fi
 `internal`, which a service project shows as a reply to the customer and an internal
 note. Azure DevOps has one kind and takes the comment as Markdown.
 
-Typing `@` and part of a name lists people to mention. People mentioned in a comment sent
-before are listed first, from a file kept per site in the user's configuration directory
-(`tui-q/people`), and no request is made while one of them matches. When none matches,
-Jira is searched for people who can see the ticket and Azure DevOps for the
-organisation's users. To reach a person who is not yet in the file, type more of the
-name.
+Typing `@` and part of a name lists people to mention. The people of the ticket come
+first: whoever commented on it, the most recent first, then whoever it is assigned to,
+reported it or is mentioned in it. People mentioned in a comment sent before come next,
+from a file kept per site in the user's configuration directory (`tui-q/people`). Last
+come the people the platform finds: Jira searches the people who can see the ticket and
+Azure DevOps the organisation's users. The platform is asked once for each name typed,
+and a blank `@` asks it nothing when the ticket or the file has someone to offer.
 
 The box is a [slate](https://github.com/lawsmd/slate) editor. It needs Microsoft Edge or
 Chrome on the machine.

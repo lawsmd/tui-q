@@ -269,11 +269,9 @@ func (p *Provider) Get(ctx context.Context, id string) (ticket.Ticket, error) {
 			Text string `json:"text"`
 			// RenderedText is the HTML Azure DevOps shows, also for a
 			// comment written in Markdown, with each mention as a name.
-			RenderedText string `json:"renderedText"`
-			CreatedBy    struct {
-				DisplayName string `json:"displayName"`
-			} `json:"createdBy"`
-			CreatedDate json.RawMessage `json:"createdDate"`
+			RenderedText string          `json:"renderedText"`
+			CreatedBy    identityRef     `json:"createdBy"`
+			CreatedDate  json.RawMessage `json:"createdDate"`
 		} `json:"comments"`
 	}
 	var commentsErr error
@@ -324,7 +322,28 @@ func (p *Provider) Get(ctx context.Context, id string) (ticket.Ticket, error) {
 			Body:    text(cmp.Or(c.RenderedText, c.Text)),
 		})
 	}
+	// The people of the work item, for the mentions of the comment box.
+	for i := len(comments.Comments) - 1; i >= 0; i-- {
+		t.AddPerson(comments.Comments[i].CreatedBy.user())
+	}
+	for _, name := range []string{fieldAssignee, "System.CreatedBy"} {
+		var who identityRef
+		if json.Unmarshal(w.Fields[name], &who) == nil {
+			t.AddPerson(who.user())
+		}
+	}
 	return t, nil
+}
+
+// identityRef is a person as a work item or a comment names one. ID is the
+// identity ID a mention names.
+type identityRef struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+func (r identityRef) user() ticket.User {
+	return ticket.User{ID: r.ID, Name: r.DisplayName}
 }
 
 // The provider reads attachments.
