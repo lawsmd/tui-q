@@ -4,7 +4,8 @@ A mouse-driven terminal UI for working ticket queues, built on the Charm stack
 (Bubble Tea, Lip Gloss, Bubbles, huh, glamour). The command is `tq`.
 
 This repository is the generic core. It supports ticketing platforms (Jira, Azure
-DevOps). It knows nothing about any organisation that uses one.
+DevOps) and tickets of its own, kept in files in a project folder (local tickets). It
+knows nothing about any organisation that uses one.
 
 ## Naming rule
 
@@ -36,29 +37,33 @@ Ask which of these a request is when it is not stated.
 
 Each job has a local Go module named `tq-<codename>`, kept wherever that job's files
 live on the machine, with local git and no remote. It imports this module through a `replace` directive, embeds its own
-`profile.toml`, and calls `tuiq.Run` with its options. Its `CLAUDE.md` is the only place
-that organisation's specifics are written down. Never copy text from an instance module
+`profile.toml`, and calls `tuiq.Run` with its options. `tuiq.WithRoots` names the folders
+its profile covers; anywhere else `tq` shows local tickets alone. Its `CLAUDE.md` is the
+only place that organisation's specifics are written down. Never copy text from an instance module
 into this repository.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `cmd/tq` | stock binary and the demo profile |
-| `tuiq` | `tuiq.Run`, the one entry point |
+| `cmd/tq` | stock binary, which shows local tickets, and the demo profile of `tq demo` |
+| `tuiq` | `tuiq.Run`, the one entry point: the sources a folder shows (`resolve.go`, `sources.go`, `local.go`) and the commands that run without the interface |
 | `ext` | what an instance passes to `tuiq.Run` to add behaviour: `ext.Action`, `ext.Section` and `ext.Fields` so far |
 | `ticket` | platform-neutral ticket model |
 | `provider` | `Provider` interface and registry |
 | `provider/fake` | in-memory provider with fixture tickets |
+| `provider/local` | tickets kept in the `.tq` folder of a project, for one project or for all of them; their default profiles and the guide `tq guide` prints |
 | `provider/jira` | Jira Cloud REST v3 client, field mapping, rich text to Markdown |
 | `provider/ado` | Azure DevOps REST client, WIQL search, HTML to Markdown; reads and edits work items, adds comments |
 | `profile` | TOML profile schema and loader |
 | `internal/ui` | tabs, table, board, context menu, ticket view, status bar |
+| `internal/query` | the `field=value` queries of the fake and local providers |
+| `internal/registry` | the folders on this machine that have local tickets, with a colour each, kept in the configuration directory |
 | `internal/arrange` | tickets of a queue grouped into buckets or lanes, shared by the interface and `tq order` |
 | `internal/hit` | mouse messages to gestures on layer IDs |
 | `internal/ops` | operation runner behind the status bar |
 | `internal/prefs` | settings changed from inside the interface, saved per site |
-| `internal/editor` | the comment box, a slate editor behind the `Box` interface, and a picture drawn in a ticket, behind `Picture` |
+| `internal/editor` | the comment box and the editor of a description, slate editors behind the `Box` interface, and a picture drawn in a ticket, behind `Picture` |
 | `internal/drafts` | comments started and not sent, as Markdown, saved per site and ticket |
 | `internal/people` | people mentioned in sent comments, saved per site and offered after `@` |
 | `internal/attach` | files read from tickets, kept per site in the cache directory |
@@ -183,10 +188,71 @@ into this repository.
 - Started on one ticket (`Model.only`), the interface loads no queue. It has ticket tabs
   and the jump box, and its last tab cannot be closed (`lastTab`): there is no queue to
   show in its place.
+- The interface shows one source or more (`ui.Source`; `source` in
+  `internal/ui/source.go`): a profile, its provider, what is kept for its site, and the
+  instance's actions, sections and fields. A queue, a ticket tab, the comment box and
+  the tag box each hold the source they belong to. A ticket is named by its source and
+  its ID together (`ticketTab.is`), and a message that names a ticket carries the
+  source. A provider call uses the source of the queue or tab it acts on, taken when
+  the user asked: a read returns after the user may have moved. Never reach for "the"
+  provider through the tab on screen.
+- The jump box and `tq LINK` ask each source that says the text is its own
+  (`provider.Owner`) before the rest (`Model.resolve`, `ticketArg`). `provider.KeyRef`
+  takes any `ABC-123`, so without this a platform would claim the key of a local ticket.
+- A source names a ticket to another program with `Source.Ref`, the key unless it gives
+  another. Local tickets give `project/KEY`. `tq order`, `tq tabs` and the editors
+  listed by `slate ls` use it.
+- A platform whose tickets other programs change implements `provider.Watcher`.
+  `Stamp` makes no request over a network. The interface asks every `Options.Poll` as an
+  `ops.Quiet` operation, which the status bar and the log leave out. A stamp that has
+  not changed is handled before `update` and reuses the last frame, as a move of the
+  mouse does (`Model.polled`). One that has changed reads the queues of that source and
+  the ticket on screen again without greying them (`readAgain`). Nothing is asked while
+  a write, a form, a menu, the tag box or a drag is in progress (`Model.held`).
+- A platform that takes new tickets implements `provider.Creator`. The queue row then
+  has `new` (`internal/ui/create.go`): a form built from `NewFields`, and `Create`
+  through `Model.write`.
+- `Ticket.Colour` marks the group a ticket belongs to. A row and a card draw it as a
+  block in their first cell and on the key (`tinted`), inside the layer they already
+  are.
+- `provider/local` keeps tickets in the `.tq` folder of a project: entries in
+  `tickets.toml` and one file each in `tickets/`. `provider/local/guide.md` gives the
+  form, and `tq guide` prints it: change the two together. A write takes `.tq/.lock`,
+  reads the file again, writes the one ticket with the package's own writer over the
+  span of that ticket, checks that the result reads back as every other ticket
+  unchanged, and renames a new file into place. Keep that order. A file the package
+  cannot read is shown as a ticket that says why, and is never written. Run
+  `go test ./provider/local -run '^$' -fuzz FuzzSpans -fuzztime 60s` after a change to
+  the scanner or the writer.
+- `internal/registry` lists the folders that have local tickets, in
+  `tui-q/projects.toml` in the user's configuration directory. `tq all` reads it. Only
+  `tuiq/local.go` writes it, when a store is opened or its first ticket made. A program
+  that only looks (`tq guide`, `tq order` in a folder with no tickets) writes nothing,
+  there or in the folder.
+- `tuiq.resolve` decides what a folder shows and touches no disk but through the
+  function it is given. The cases are in `resolve_test.go`: add one with any change.
+- With `body = "slate"` in the profile's `[ticket]` table, a ticket whose description
+  the platform keeps as Markdown (`ticket.KindMarkdown` on the spec of the body) has the
+  description edited in place (`internal/ui/body.go`). The ticket has two parts
+  (`ticketTab.part`), and `mainColumn` returns where the editor goes (`mainCol.editor`).
+  `syncEditors` runs after every message in place of `syncComposer`: one editor is open
+  at a time, the editor of the description or the comment box, and the one that goes is
+  retired before the other is asked for. The rows under the editor hold blank cells in
+  the colour `Box.Background` reports and never text. The editor is covered under a
+  menu, a form and the tag box, and while input is refused, since the grey frame writes
+  every cell. `TestBodyEditorFitsEveryPane` checks it across pane sizes.
+- What the user types in a description is kept in `Model.saves` by source and ticket
+  until the program ends. It is written `bodyDelay` after the last change as
+  `ops.Background`, one write of a ticket at a time, and at once when the editor
+  closes. `Model.Close` writes what is left and returns the error. A read that brings
+  another description goes through `bodyRead`: a text tq wrote is no news, an editor
+  with nothing unsaved takes the new text with `Box.SetText`, and unsaved text is kept
+  and the status bar says so. Never set the text of an editor that holds unsaved text.
 - A profile never holds a secret. It names the environment variables that do.
 - `tq order` tells an LLM agent the order to work in. It prints key, status and title for
   each ticket. Do not add other fields, full ticket loads or writes to it: the agent reads
-  and changes tickets through its own access to the platform.
+  and changes tickets through its own access to the platform, and local tickets in
+  their files. `tq new` is the one command that writes, and it makes local tickets only.
 - `tq tabs` tells an LLM agent which tickets are open in the running interfaces.
   `syncSession` runs after every message and writes the session file only when a tab
   has changed. The command prints key, status and title for each ticket, and relation,
@@ -220,11 +286,15 @@ between agents in two projects.
 ## Commands
 
 ```
-go run ./cmd/tq            run the demo against the fake provider
-go run ./cmd/tq DEMO-104   start on one ticket, named by a link, key or number, and load no queue
+go run ./cmd/tq            show the local tickets of the folder it is started in
+go run ./cmd/tq demo       run the demo against the fake provider
+go run ./cmd/tq demo DEMO-104   start on one ticket, named by a link, key or number, and load no queue
 go run ./cmd/tq check      read every queue once and print it, with no interface
 go run ./cmd/tq order      print the tickets of each queue in working order, for an LLM agent
 go run ./cmd/tq tabs       print the tickets open in each running tq, for an LLM agent
+go run ./cmd/tq all        show the local tickets of every project on the machine
+go run ./cmd/tq new TITLE  make a local ticket in this folder and print its name
+go run ./cmd/tq guide      print how local tickets are kept, for an LLM agent
 go test ./...              tests
 go test ./internal/ui -run '^$' -bench .    what one message costs in each view
 go vet ./...               static checks

@@ -17,6 +17,8 @@ looks.
 - Windows, macOS and Linux.
 - Writes in the first version: status transitions, assignment and field edits, custom
   actions. Every ticket has "open in browser".
+- A profile has one platform. Tickets with no platform are local tickets, kept in the
+  project folder, and their queues are tabs beside the profile's.
 - The sidebar is as wide as its widest label or word, between 16 and 24 cells, and
   longer text wraps. A value wraps onto at most 3 lines and the title of a linked ticket
   onto 2, and the rest is cut. A list value shows one item to a line.
@@ -111,7 +113,8 @@ and `ToTicket`, so an instance can build a queue of its own from them.
   the recent tickets, 10 to a page unless `page_size` says otherwise.
 - `[ticket]`: main fields and sidebar fields in order; whether comments are shown;
   whether pictures are drawn in the ticket (`pictures`, off unless set); whether the
-  sidebar lists the tickets a ticket is linked to (`links`, off unless set).
+  sidebar lists the tickets a ticket is linked to (`links`, off unless set); whether
+  the description is edited in place (`body = "slate"`, or `"text"` unless set).
 - `[fields.<name>]`: platform field ID, type, label. A field with no label is shown
   under the name the platform gives it.
 - `[fields.<name>.icons]`: a map from a value of the field to the name of an icon in
@@ -295,6 +298,25 @@ Also outside the phases: a queue with `recent = true` lists the tickets the user
 lately, through `provider.RecentReader`. Azure DevOps and the fake provider implement it.
 Jira does not yet; the next step is a Jira `Recent` that reads the changelog of the
 issues the user changed or was assigned in the period.
+
+Also outside the phases: local tickets. `provider/local` keeps tickets in the `.tq`
+folder of a project, as entries in `tickets.toml` and as one file each in `tickets/`, and
+`README.md` describes them. To make room for them the interface takes a list of sources,
+each a profile with its provider, and `tuiq.Run` builds the list from the folder it is
+started in: the profile where it covers the folder (`tuiq.WithRoots`), and the local
+tickets of the folder. The providers gained `Creator` (new tickets), `Watcher` (a stamp
+that differs when tickets changed outside `tq`, asked every 2 seconds) and `Owner`
+(whether a key is the provider's own). `tq all` is one source over every folder listed
+in `internal/registry`.
+
+Also outside the phases: the description of a ticket edited in place. With
+`body = "slate"` in `[ticket]`, a ticket whose description the platform keeps as
+Markdown shows it in a slate editor that fills the main column, and the comments on a
+second part of the ticket. The description is written a second after typing stops.
+One editor is open at a time. Next steps, none started: one slate block that shows
+either editor, so that a switch between the parts closes nothing; deleting and
+archiving a local ticket from the interface; attachments and links on local tickets;
+an order within a priority set by hand.
 
 ## Verification
 
