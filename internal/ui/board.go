@@ -156,7 +156,14 @@ func (q *queue) card(m *Model, t ticket.Ticket, border lipgloss.Style) []string 
 		}
 		switch name {
 		case ticket.FieldKey:
-			lines = append(lines, s.CardKey.Render(fit(value, inner)))
+			if t.Colour == "" || inner < 3 {
+				lines = append(lines, s.CardKey.Render(fit(value, inner)))
+				break
+			}
+			// A ticket with a colour has a block of it before its key,
+			// and the key written in it.
+			c := lipgloss.Color(t.Colour)
+			lines = append(lines, s.CardKey.Background(c).Render(" ")+s.CardKey.Foreground(c).Render(fit(" "+value, inner-1)))
 		case ticket.FieldTitle:
 			wrapped := strings.Split(lipgloss.Wrap(value, inner, ""), "\n")
 			for i := 0; i < titleLines; i++ {

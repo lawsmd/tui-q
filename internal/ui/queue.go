@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lawsmd/tui-q/internal/arrange"
 	"github.com/lawsmd/tui-q/profile"
@@ -364,7 +365,21 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 			style = s.RowAlt
 		}
 		y := a.y + 1 + row
-		line := style.Render(fit(lead+strings.Join(cells, gap), a.w))
+		line := fit(lead+strings.Join(cells, gap), a.w)
+		if t.Colour == "" {
+			line = style.Render(line)
+		} else {
+			// The key is where its column starts, when the table shows it.
+			at, wide := len(lead), 0
+			for _, c := range cols {
+				if c.name == ticket.FieldKey {
+					wide = c.width
+					break
+				}
+				at += c.width + columnGap
+			}
+			line = tinted(style, line, t.Colour, at, wide)
+		}
 		more := style.Inherit(s.More).Render("  " + moreGlyph + "  ")
 		layers = append(layers,
 			lipgloss.NewLayer(line).ID(layerID(idRow, index)).X(a.x).Y(y).Z(zItem),
@@ -376,6 +391,23 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 		}
 	}
 	return layers
+}
+
+// tinted draws a row of a ticket that has a colour: its first cell is a
+// block of the colour, and the wide cells from at, which hold the key, are
+// written in it. The row is drawn in parts, since a part that ended its own
+// colours would end the background of the row with them.
+func tinted(style lipgloss.Style, line, colour string, at, wide int) string {
+	c := lipgloss.Color(colour)
+	w := lipgloss.Width(line)
+	if w == 0 {
+		return ""
+	}
+	at, end := min(max(at, 1), w), min(max(at, 1)+wide, w)
+	return style.Background(c).Render(" ") +
+		style.Render(ansi.Cut(line, 1, at)) +
+		style.Foreground(c).Render(ansi.Cut(line, at, end)) +
+		style.Render(ansi.Cut(line, end, w))
 }
 
 // arrows is the pair of sideways scroll buttons, moreWidth cells wide. A
