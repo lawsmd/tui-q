@@ -12,7 +12,8 @@
 //	.lock              there while tq writes
 //
 // A project may keep its tickets in the list, in files of their own, or in
-// both.
+// both. Guide describes the form in full, for an LLM agent that edits the
+// files.
 package local
 
 import (
