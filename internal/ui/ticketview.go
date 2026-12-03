@@ -188,7 +188,7 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 		x += lipgloss.Width(b) + 1
 	}
 	if tab.t.URL != "" {
-		button(idOpen, "open in browser")
+		button(idOpen, strings.ToLower(openName(tab.t)))
 		button(idCopyLink, "copy link")
 	}
 	if len(tab.transitions) > 0 {

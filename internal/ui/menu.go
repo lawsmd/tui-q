@@ -45,7 +45,7 @@ func (m *Model) openMenu(src *source, t ticket.Ticket, x, y int) {
 	}
 	if t.URL != "" {
 		items = append(items,
-			menuItem{"Open in browser", func() tea.Cmd { return m.openURL(t) }},
+			menuItem{openName(t), func() tea.Cmd { return m.openURL(t) }},
 			menuItem{"Copy link", func() tea.Cmd { return m.copy(t.URL, "link to "+t.Key) }},
 		)
 	}
@@ -124,4 +124,14 @@ func (m *Model) menuLayers() []*lipgloss.Layer {
 		layers = append(layers, lipgloss.NewLayer(item).ID(layerID(idMenuItem, n)).X(x+1).Y(y+2+i).Z(zMenuItem))
 	}
 	return layers
+}
+
+// openName names the control that opens the link of a ticket. A ticket
+// kept in a file on this machine has the file as its link, and the file
+// opens in the program for its type.
+func openName(t ticket.Ticket) string {
+	if strings.HasPrefix(t.URL, "file:") {
+		return "Open file"
+	}
+	return "Open in browser"
 }

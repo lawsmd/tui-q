@@ -38,6 +38,9 @@ body = "slate"
 type = "list"
 label = "Tags"
 
+[fields.body]
+label = "Description"
+
 # Open, or done for a ticket whose status the project counts as finished.
 [fields.state]
 label = "State"
