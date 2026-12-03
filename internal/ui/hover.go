@@ -12,7 +12,7 @@ import (
 // click acts on, and the items of a menu. Tabs, rows and cards are not in
 // it, since one of them is under the mouse almost all the time.
 var hot = map[string]bool{
-	idRefresh: true, idGear: true, idJump: true, idTabClose: true,
+	idRefresh: true, idNew: true, idGear: true, idJump: true, idTabClose: true,
 	idMore: true, idRowLink: true, idBucketInfo: true,
 	idLeft: true, idRight: true, idPagePrev: true, idPageNext: true,
 	idOpen: true, idCopyLink: true, idMove: true, idAssign: true, idAction: true,

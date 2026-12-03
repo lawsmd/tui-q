@@ -53,10 +53,14 @@ func (m *Model) openMenu(src *source, t ticket.Ticket, x, y int) {
 		menuItem{"Copy key", func() tea.Cmd { return m.copy(t.Key, t.Key) }},
 		menuItem{"Move to...", func() tea.Cmd { return m.loadTransitions(src, t, x, y) }},
 	)
-	if src.me.ID != "" && !strings.EqualFold(t.Assignee, src.me.Name) {
-		items = append(items, menuItem{"Assign to me", func() tea.Cmd { return m.assign(src, t, src.me) }})
+	items = append(items, menuItem{"Set priority...", func() tea.Cmd { return m.loadField(src, t, ticket.FieldPriority, x, y) }})
+	// A platform with no account has nobody to give a ticket to.
+	if src.me.ID != "" {
+		if !strings.EqualFold(t.Assignee, src.me.Name) {
+			items = append(items, menuItem{"Assign to me", func() tea.Cmd { return m.assign(src, t, src.me) }})
+		}
+		items = append(items, menuItem{"Assign to...", func() tea.Cmd { m.assignMenu(src, t, x, y); return nil }})
 	}
-	items = append(items, menuItem{"Assign to...", func() tea.Cmd { m.assignMenu(src, t, x, y); return nil }})
 	for _, i := range m.actionsFor(src, t) {
 		items = append(items, menuItem{src.actions[i].Name, func() tea.Cmd { return m.runAction(src, src.actions[i], t) }})
 	}

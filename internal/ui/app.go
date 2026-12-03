@@ -48,9 +48,11 @@ const (
 	idTabClose  = "tabx"
 	idRow       = "row"
 	idRefresh   = "refresh"
-	idStatus    = "status"
-	idOpen      = "open"
-	idCopyLink  = "copylink"
+	// idNew is the button that makes a ticket in the queue on screen.
+	idNew      = "new"
+	idStatus   = "status"
+	idOpen     = "open"
+	idCopyLink = "copylink"
 	// idRowLink is the copy-link button at the left end of a table row.
 	idRowLink    = "rowlink"
 	idMore       = "more"
@@ -866,6 +868,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pickFoundMsg:
 		m.pickFound(msg)
 
+	case newFieldsMsg:
+		return m, m.askNew(msg)
+
+	case fieldMenuMsg:
+		m.fieldMenu(msg)
+
 	case needFieldsMsg:
 		return m, m.askFields(msg.src, msg.t, msg.tr)
 
@@ -1069,6 +1077,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openInBrowser()
 	case "c":
 		return m.writeComment()
+	case "n":
+		return m.newTicket()
 	}
 	return nil
 }
@@ -1222,6 +1232,8 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 		m.queues[m.activeQueue].scrollSideways(1)
 	case idRefresh:
 		return m.refresh()
+	case idNew:
+		return m.newTicket()
 	case idStatus:
 		m.ops.Dismiss()
 	case idOpen:

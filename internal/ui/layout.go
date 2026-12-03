@@ -162,7 +162,6 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 		buttonX -= lipgloss.Width(gear) + 1
 		layers = append(layers, lipgloss.NewLayer(gear).ID(idGear).X(buttonX).Z(zItem))
 	}
-
 	// Each tab carries the number of tickets in its queue, in brackets to
 	// keep it apart from the name.
 	names := make([]string, len(m.queues))
@@ -177,6 +176,15 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 	need := 0
 	for _, name := range names {
 		need += lipgloss.Width(s.Tab.Render(name))
+	}
+	// A queue of a platform that makes tickets has a button for a new one,
+	// where the tabs leave room for it. The n key makes one without it.
+	if _, cr := m.creator(); cr != nil {
+		btn := s.Button.Render("new")
+		if at := buttonX - lipgloss.Width(btn) - 1; at-1 >= need {
+			buttonX = at
+			layers = append(layers, lipgloss.NewLayer(btn).ID(idNew).X(buttonX).Z(zItem))
+		}
 	}
 	jump, jumpX := m.jumpLayer(buttonX-1, need)
 	if jump != nil {
