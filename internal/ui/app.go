@@ -121,12 +121,16 @@ func splitID(id string) (kind string, n int) {
 type queueLoadedMsg struct {
 	index, seq int
 	tickets    []ticket.Ticket
+	// quiet says the read followed a change made outside the interface,
+	// and nobody is waiting on it.
+	quiet bool
 }
 
 // bucketLoadedMsg carries one page of a bucket that has its own query.
 type bucketLoadedMsg struct {
 	queue, bucket, seq, page int
 	result                   provider.Page
+	quiet                    bool
 }
 
 // ticketLoadedMsg carries one ticket loaded in full and the moves open to
@@ -135,6 +139,8 @@ type ticketLoadedMsg struct {
 	src *source
 	t   ticket.Ticket
 	trs []ticket.Transition
+	// quiet says the read followed a change made outside the interface.
+	quiet bool
 }
 
 // meMsg carries the user the credentials belong to, and labelsMsg the
@@ -251,6 +257,10 @@ type Model struct {
 	session     *session.Writer
 	sessionSent []session.Tab
 	sessionN    int
+
+	// poll is how often the sources are asked whether their tickets have
+	// changed outside the interface, or zero for never.
+	poll time.Duration
 }
 
 // Source is one platform the interface is started with: a profile, the
@@ -309,6 +319,9 @@ type Options struct {
 	// Session is told which tickets are open in tabs, for "tq tabs" to
 	// print from another process. When it is nil nothing is told.
 	Session *session.Writer
+	// Poll is how often a provider whose tickets other programs change
+	// (provider.Watcher) is asked whether they have. Zero means never.
+	Poll time.Duration
 }
 
 // New builds the model for one source or more. The queues of the sources
@@ -323,6 +336,7 @@ func New(sources []Source, opts Options) *Model {
 		styles:      DefaultStyles(),
 		activeTab:   -1,
 		only:        opts.Ticket,
+		poll:        opts.Poll,
 		ops:         ops.New(),
 		spin:        spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 	}
@@ -420,6 +434,7 @@ func (m *Model) Init() tea.Cmd {
 				return labelsMsg{src: src, labels: labels}, nil
 			}))
 	}
+	cmds = append(cmds, m.pollTick())
 	if m.only != "" {
 		return tea.Batch(append(cmds, m.loadByID(m.onlySrc, m.only))...)
 	}
@@ -465,35 +480,55 @@ func (m *Model) spinWith(cmd tea.Cmd) tea.Cmd {
 
 // loadQueue runs the query of a queue, and loads the page on screen of
 // each bucket that has a query of its own.
-func (m *Model) loadQueue(i int) tea.Cmd {
+func (m *Model) loadQueue(i int) tea.Cmd { return m.readQueue(i, false) }
+
+// readQueue is loadQueue. A quiet read is one nobody asked for, made after
+// the tickets changed outside the interface: the status bar does not name
+// it, and the queue stays as it is drawn, and takes input, until the
+// answer comes.
+func (m *Model) readQueue(i int, quiet bool) tea.Cmd {
 	q := m.queues[i]
 	src := q.src
-	q.loading = true
+	if !quiet {
+		q.loading = true
+	}
 	var cmds []tea.Cmd
 	if !q.cfg.OwnQueries() {
 		cfg := q.cfg
 		seq := q.reading(fromQueue)
-		cmds = append(cmds, m.start("Loading "+q.cfg.Name, ops.Background, func(ctx context.Context) (tea.Msg, error) {
+		cmds = append(cmds, m.startRead(q, quiet, "Loading "+q.cfg.Name, func(ctx context.Context) (tea.Msg, error) {
 			tickets, err := arrange.Own(ctx, src.prov, cfg)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", q.cfg.Name, err)
 			}
-			return queueLoadedMsg{index: i, seq: seq, tickets: tickets}, nil
+			return queueLoadedMsg{index: i, seq: seq, tickets: tickets, quiet: quiet}, nil
 		}))
-		q.loads[m.ops.Last()] = true
 	}
 	for j, b := range q.cfg.Buckets {
 		if b.Query != "" {
-			cmds = append(cmds, m.loadBucket(i, j, q.page(j).page))
+			cmds = append(cmds, m.readBucket(i, j, q.page(j).page, quiet))
 		}
 	}
 	return tea.Batch(cmds...)
 }
 
+// startRead starts a read of a queue. One that is not quiet is one the
+// queue waits on: the queue refuses input until it ends.
+func (m *Model) startRead(q *queue, quiet bool, label string, fn ops.Func) tea.Cmd {
+	if quiet {
+		return m.ops.Start(label, ops.Quiet, fn)
+	}
+	cmd := m.start(label, ops.Background, fn)
+	q.loads[m.ops.Last()] = true
+	return cmd
+}
+
 // loadBucket loads one page of a bucket that has its own query. A page
 // past the first that comes back empty or is refused, as it may be after
 // a change to the tickets, is answered with the first page.
-func (m *Model) loadBucket(i, j, page int) tea.Cmd {
+func (m *Model) loadBucket(i, j, page int) tea.Cmd { return m.readBucket(i, j, page, false) }
+
+func (m *Model) readBucket(i, j, page int, quiet bool) tea.Cmd {
 	q := m.queues[i]
 	src := q.src
 	b := q.cfg.Buckets[j]
@@ -508,7 +543,7 @@ func (m *Model) loadBucket(i, j, page int) tea.Cmd {
 		label = fmt.Sprintf("%s, page %d", label, page+1)
 	}
 	seq := q.reading(j)
-	cmd := m.start(label, ops.Background, func(ctx context.Context) (tea.Msg, error) {
+	return m.startRead(q, quiet, label, func(ctx context.Context) (tea.Msg, error) {
 		result, err := src.prov.SearchPage(ctx, b.Query, cursor, b.PageSize)
 		if page > 0 && (err != nil || len(result.Tickets) == 0) {
 			page = 0
@@ -517,10 +552,8 @@ func (m *Model) loadBucket(i, j, page int) tea.Cmd {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", b.Name, err)
 		}
-		return bucketLoadedMsg{queue: i, bucket: j, seq: seq, page: page, result: result}, nil
+		return bucketLoadedMsg{queue: i, bucket: j, seq: seq, page: page, result: result, quiet: quiet}, nil
 	})
-	q.loads[m.ops.Last()] = true
-	return cmd
 }
 
 // turnPage shows the page before or after the one a bucket is on. A
@@ -677,6 +710,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.hover = hover
 		return m, nil
 	}
+	// The check for tickets changed outside the interface draws nothing
+	// either, and comes round every few seconds for as long as the
+	// program runs.
+	if cmd, ok := m.polled(msg); ok {
+		m.still = true
+		return m, cmd
+	}
 	m.still, m.fresh = false, false
 	_, cmd := m.update(msg)
 	return m, tea.Batch(cmd, m.syncComposer(), m.syncPictures(), m.syncSession())
@@ -750,6 +790,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if q.stale(fromQueue, msg.seq) {
 			return m, nil
 		}
+		if msg.quiet && m.held() {
+			q.src.unread = true
+			return m, nil
+		}
 		q.setSource(fromQueue, msg.tickets)
 		q.loading = false
 		q.loadedAt = time.Now()
@@ -757,6 +801,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bucketLoadedMsg:
 		q := m.queues[msg.queue]
 		if q.stale(msg.bucket, msg.seq) {
+			return m, nil
+		}
+		if msg.quiet && m.held() {
+			q.src.unread = true
 			return m, nil
 		}
 		st := q.page(msg.bucket)
@@ -772,12 +820,21 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ticketLoadedMsg:
 		src := msg.src
+		if msg.quiet && m.held() {
+			src.unread = true
+			return m, nil
+		}
 		for _, tab := range m.tabs {
 			if tab.is(src, msg.t.ID) {
 				tab.set(msg.t)
 				tab.transitions = msg.trs
 				tab.loading = false
 			}
+		}
+		if msg.quiet {
+			// The sections of an instance are read when the user opens or
+			// changes a ticket, and not on a timer.
+			return m, nil
 		}
 		return m, m.readSections(src, msg.t)
 

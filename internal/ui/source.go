@@ -49,6 +49,15 @@ type source struct {
 	kinds map[string]string
 	// ref names a ticket of the source to another program.
 	ref func(ticket.Ticket) string
+	// stamp is what the provider last said of the state of its tickets
+	// (provider.Watcher), and stamped whether it has said anything yet.
+	// stamping says it is being asked now. unread says the tickets are
+	// known to have changed since they were read, and are to be read again
+	// at the next chance.
+	stamp    string
+	stamped  bool
+	stamping bool
+	unread   bool
 }
 
 // label is the heading for a field: the profile's label when it gives

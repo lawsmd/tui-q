@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -124,7 +125,7 @@ func Run(opts ...Option) error {
 	}
 	// Settings changed in the interface are kept per site. Without a place
 	// to keep them they last until the program exits.
-	var uiOpts ui.Options
+	uiOpts := ui.Options{Poll: pollEvery}
 	src := ui.Source{Profile: prof, Provider: prov, Actions: cfg.actions, Sections: cfg.sections, Fields: cfg.fields}
 	if command != "" {
 		id, err := ticketArg(prov, command, args)
@@ -159,6 +160,10 @@ func Run(opts ...Option) error {
 	model.Close()
 	return err
 }
+
+// pollEvery is how often the interface asks a provider whose tickets other
+// programs change whether they have.
+const pollEvery = 2 * time.Second
 
 // ticketArg reads a first argument that is not a command as the link, key
 // or number of a ticket, and returns the ticket's ID. Nothing may follow

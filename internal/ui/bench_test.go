@@ -212,3 +212,20 @@ func BenchmarkSpinnerTickOverLongTable(b *testing.B) {
 		m.View()
 	}
 }
+
+// BenchmarkPollUnchanged is the timer coming round with nothing changed
+// outside the interface: the check, its answer, and the frame after each.
+// It comes round every few seconds for as long as the program runs.
+func BenchmarkPollUnchanged(b *testing.B) {
+	m := benchModel(b)
+	benchSend(m, pollMsg{})
+	m.View()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, cmd := m.Update(pollMsg{})
+		m.View()
+		m.Update(cmd())
+		m.View()
+	}
+}
