@@ -203,7 +203,10 @@ func (m *Model) syncPictures() tea.Cmd {
 			}
 		}
 	}
-	covered := m.menu != nil || m.form != nil || m.w < minWidth || m.h < minHeight
+	// The tag box covers the comment box, and a covered block clears the
+	// screen of a terminal it draws in, which takes every picture with it.
+	// A picture covered at the same time is drawn again when the cover goes.
+	covered := m.menu != nil || m.form != nil || m.picker != nil || m.w < minWidth || m.h < minHeight
 	view := editor.Rect{X: c.x, Y: c.y, W: c.w, H: c.h}
 	placed := map[string]bool{}
 	for _, l := range labels {

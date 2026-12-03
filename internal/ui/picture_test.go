@@ -161,6 +161,16 @@ func TestPictureIsCoveredByAMenuAndClosedWithItsTicket(t *testing.T) {
 	if got := p.got[len(p.got)-1]; got != (odd{}) {
 		t.Errorf("the picture was not passed a message of its own: last got %T", got)
 	}
+	m.picker = &picker{}
+	send(t, m, odd{})
+	if !p.covered {
+		t.Error("the picture draws under the tag box")
+	}
+	m.picker = nil
+	send(t, m, odd{})
+	if p.covered {
+		t.Error("the picture stays covered after the tag box closed")
+	}
 	// Another ticket takes the screen.
 	drain(t, m, m.jumpTo("DEMO-101"))
 	send(t, m, odd{})
