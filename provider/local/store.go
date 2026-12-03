@@ -24,6 +24,10 @@ type store struct {
 	// each ticket then says which project it belongs to.
 	all bool
 
+	// writing is held by the goroutine that is changing a file, so that
+	// the writes of one program wait for each other without the lock file.
+	writing sync.Mutex
+
 	mu sync.Mutex
 	// snap is the last read of the project, kept until its files change.
 	snap *snapshot
@@ -155,10 +159,8 @@ func (s *store) read() *snapshot {
 		if src == nil {
 			continue
 		}
-		r := &record{src: src, fault: src.fault}
-		if r.fault == "" {
-			r.fault = r.file()
-		}
+		r := &record{src: src}
+		r.fault = r.file()
 		claim(r)
 		if r.fault != "" {
 			r.key = e.Name()
@@ -244,6 +246,9 @@ func (r *record) file() string {
 	}
 	r.key = strings.ToUpper(stem)
 	r.claims = r.key
+	if r.src.fault != "" {
+		return r.src.fault
+	}
 	parts, fault := splitFile(string(r.src.data))
 	if fault != "" {
 		return fault

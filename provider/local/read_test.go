@@ -237,22 +237,27 @@ created = 5
 [[ticket]]
 key = "DEMO-6"
 comment = [{ at = "yesterday" }]
+
+[[ticket]]
+key = "DEMO-7"
+comment = "Seen."
 `,
 	}))
 	list := search(t, p, "")
-	if got := keys(list); got != "tickets.toml#3 tickets.toml#4 tickets.toml#5 tickets.toml#6 DEMO-1 DEMO-2" {
+	if got := keys(list); got != "tickets.toml#3 tickets.toml#4 tickets.toml#5 tickets.toml#6 tickets.toml#7 DEMO-1 DEMO-2" {
 		t.Fatalf("keys = %q", got)
 	}
 	morning := time.Date(2026, 3, 1, 9, 0, 0, 0, time.Local)
-	if tk := list[4]; !tk.Created.Equal(morning) || !tk.Updated.Equal(time.Date(2026, 3, 2, 0, 0, 0, 0, time.Local)) {
+	if tk := list[5]; !tk.Created.Equal(morning) || !tk.Updated.Equal(time.Date(2026, 3, 2, 0, 0, 0, 0, time.Local)) {
 		t.Errorf("DEMO-1: %v, %v", tk.Created, tk.Updated)
 	}
-	if tk := list[5]; !tk.Created.Equal(morning) || !tk.Updated.Equal(time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC)) {
+	if tk := list[6]; !tk.Created.Equal(morning) || !tk.Updated.Equal(time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC)) {
 		t.Errorf("DEMO-2: %v, %v", tk.Created, tk.Updated)
 	}
 	for i, want := range []string{
 		"DEMO-3: created is not a date", "DEMO-4: updated is not a date", "DEMO-5: created is not a date",
 		"DEMO-6: comment 1: at is not a date and time",
+		"DEMO-7: comment is not a list of tables: write each comment as a [[ticket.comment]] table",
 	} {
 		if !strings.Contains(list[i].Title, want) {
 			t.Errorf("%s says %q, want %q", list[i].Key, list[i].Title, want)

@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lawsmd/tui-q/internal/query"
 	"github.com/lawsmd/tui-q/provider"
@@ -52,6 +53,15 @@ type Project struct {
 // Provider serves the tickets of one project, or of several together.
 type Provider struct {
 	stores []*store
+
+	mu sync.Mutex
+	// created is called with the project of each new ticket.
+	created func(Project)
+	// beforeWrite, when set, is called with the path of a file after tq
+	// has read it and worked out what to write, and before tq checks that
+	// the file is as it was read. A test changes the file from it, as
+	// another program would at that moment.
+	beforeWrite func(path string)
 }
 
 // Open returns a provider for the tickets of one project. A project with

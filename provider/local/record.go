@@ -353,8 +353,7 @@ func timeOf(v any) (time.Time, bool) {
 // bodyText is a description or a comment as the interface shows it: with
 // plain newlines, and with no blank lines before it or space after it.
 func bodyText(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.TrimRight(strings.TrimLeft(s, "\n"), " \t\n")
+	return strings.TrimRight(strings.TrimLeft(unix(s), "\n"), " \t\n")
 }
 
 // sortedKeys returns the keys of a table in order.
