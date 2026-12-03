@@ -51,9 +51,8 @@ func newPictures(t *testing.T, w, h int, open func(*fakePicture) error) (*Model,
 	}
 	prof.Ticket.Pictures = true
 	pics := &[]*fakePicture{}
-	m := New(prof, fake.New(0), Options{
+	m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{
 		Ticket: fake.PictureTicket,
-		Files:  attach.Open(t.TempDir()),
 		OpenPicture: func(path, _ string) (editor.Picture, error) {
 			p := &fakePicture{path: path}
 			if open != nil {
@@ -201,9 +200,8 @@ func TestPicturesAreOffUnlessTheProfileAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 	opened := 0
-	m := New(prof, fake.New(0), Options{
+	m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{
 		Ticket: fake.PictureTicket,
-		Files:  attach.Open(t.TempDir()),
 		OpenPicture: func(string, string) (editor.Picture, error) {
 			opened++
 			return &fakePicture{}, nil

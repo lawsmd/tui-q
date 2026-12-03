@@ -27,7 +27,7 @@ func benchModel(b *testing.B) *Model {
 		b.Fatal(err)
 	}
 	eds := &editors{}
-	m := New(prof, fake.New(0), Options{OpenEditor: eds.open})
+	m := New(one(prof, fake.New(0)), Options{OpenEditor: eds.open})
 	benchSend(m, tea.WindowSizeMsg{Width: 160, Height: 50})
 	benchDrain(m, m.Init())
 	return m

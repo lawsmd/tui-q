@@ -42,6 +42,8 @@ type queue struct {
 	// src is the source the queue belongs to.
 	src *source
 	cfg *profile.Queue
+	// name is the name on the queue's tab.
+	name string
 	// tickets are the tickets of the queue's own query, then the loaded
 	// page of each bucket that has a query of its own. from says where
 	// each came from: the index of the bucket, or fromQueue.

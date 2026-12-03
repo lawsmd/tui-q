@@ -253,24 +253,17 @@ type Model struct {
 	sessionN    int
 }
 
-// Options are the parts of the model that an instance or a machine
-// supplies. The zero value is a model with no saved settings.
-type Options struct {
+// Source is one platform the interface is started with: a profile, the
+// provider that serves it, and what is kept for its site on this machine.
+type Source struct {
+	// Name tells the queues of this source from another's that have the
+	// same name. It may be empty when the interface has one source.
+	Name     string
+	Profile  *profile.Profile
+	Provider provider.Provider
 	// Prefs holds the settings changed from inside the interface. When it
 	// is nil they last until the program exits.
 	Prefs *prefs.Store
-	// Actions are the instance's own actions on a ticket.
-	Actions []ext.Action
-	// Sections are the instance's own sections at the top of the ticket
-	// sidebar.
-	Sections []ext.Section
-	// Fields are the instance's own fields under the profile's fields in
-	// the ticket sidebar.
-	Fields []ext.Fields
-	// Ticket is the ID of one ticket to start on. When it is set the
-	// interface loads no queue: it shows that ticket, and the tickets
-	// opened from it or from the jump box, each in a tab.
-	Ticket string
 	// Drafts holds the comments started and not sent. When it is nil they
 	// last until the program exits.
 	Drafts *drafts.Store
@@ -280,6 +273,28 @@ type Options struct {
 	// Files keeps the attachments read from tickets. When it is nil no
 	// attachment can be opened.
 	Files *attach.Store
+	// Actions are the instance's own actions on a ticket of this source.
+	Actions []ext.Action
+	// Sections are the instance's own sections at the top of the ticket
+	// sidebar.
+	Sections []ext.Section
+	// Fields are the instance's own fields under the profile's fields in
+	// the ticket sidebar.
+	Fields []ext.Fields
+	// Ref names a ticket of this source to another program, where its
+	// key alone would not say which ticket is meant. When it is nil the
+	// key is the name.
+	Ref func(ticket.Ticket) string
+}
+
+// Options are the parts of the model that do not belong to one source.
+type Options struct {
+	// Ticket is the ID of one ticket to start on, and TicketSource the
+	// place of its source among the sources. When Ticket is set the
+	// interface loads no queue: it shows that ticket, and the tickets
+	// opened from it or from the jump box, each in a tab.
+	Ticket       string
+	TicketSource int
 	// OpenEditor makes the box a comment is written in. When it is nil, or
 	// the provider cannot add comments, the interface offers no comment
 	// box.
@@ -296,33 +311,10 @@ type Options struct {
 	Session *session.Writer
 }
 
-// New builds the model for a profile and its provider.
-func New(prof *profile.Profile, prov provider.Provider, opts Options) *Model {
-	if opts.Prefs == nil {
-		opts.Prefs = prefs.Open("")
-	}
-	if opts.Drafts == nil {
-		opts.Drafts = drafts.Open("")
-	}
-	if opts.People == nil {
-		opts.People = people.Open("")
-	}
-	if opts.Files == nil {
-		opts.Files = attach.Open("")
-	}
-	src := &source{
-		prof:     prof,
-		prov:     prov,
-		prefs:    opts.Prefs,
-		drafts:   opts.Drafts,
-		people:   opts.People,
-		files:    opts.Files,
-		actions:  opts.Actions,
-		sections: opts.Sections,
-		fields:   opts.Fields,
-	}
+// New builds the model for one source or more. The queues of the sources
+// are its queue tabs, in the order the sources are given.
+func New(sources []Source, opts Options) *Model {
 	m := &Model{
-		sources:     []*source{src},
 		openFile:    browser.OpenFile,
 		openEditor:  opts.OpenEditor,
 		openPicture: opts.OpenPicture,
@@ -331,12 +323,44 @@ func New(prof *profile.Profile, prov provider.Provider, opts Options) *Model {
 		styles:      DefaultStyles(),
 		activeTab:   -1,
 		only:        opts.Ticket,
-		onlySrc:     src,
 		ops:         ops.New(),
 		spin:        spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 	}
 	m.jump = newJump(m.styles)
-	m.addQueues(src)
+	for _, s := range sources {
+		src := &source{
+			name:     s.Name,
+			prof:     s.Profile,
+			prov:     s.Provider,
+			prefs:    s.Prefs,
+			drafts:   s.Drafts,
+			people:   s.People,
+			files:    s.Files,
+			actions:  s.Actions,
+			sections: s.Sections,
+			fields:   s.Fields,
+			ref:      s.Ref,
+		}
+		if src.prefs == nil {
+			src.prefs = prefs.Open("")
+		}
+		if src.drafts == nil {
+			src.drafts = drafts.Open("")
+		}
+		if src.people == nil {
+			src.people = people.Open("")
+		}
+		if src.files == nil {
+			src.files = attach.Open("")
+		}
+		if src.ref == nil {
+			src.ref = func(t ticket.Ticket) string { return t.Key }
+		}
+		m.sources = append(m.sources, src)
+		m.addQueues(src)
+	}
+	m.onlySrc = m.sources[clamp(opts.TicketSource, 0, len(m.sources)-1)]
+	m.nameQueues()
 	return m
 }
 
@@ -358,6 +382,19 @@ func (m *Model) addQueues(src *source) {
 		// Every queue is a recent one: show the first, which says why it
 		// cannot load.
 		m.queues = append(m.queues, queue(0))
+	}
+}
+
+// nameQueues gives each queue the name on its tab: its own, with the name
+// of its source after it where a queue of another source has the same.
+func (m *Model) nameQueues() {
+	for _, q := range m.queues {
+		q.name = q.cfg.Name
+		for _, other := range m.queues {
+			if other.src != q.src && q.src.name != "" && strings.EqualFold(other.cfg.Name, q.cfg.Name) {
+				q.name = q.cfg.Name + ", " + q.src.name
+			}
+		}
 	}
 }
 

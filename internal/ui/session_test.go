@@ -30,7 +30,7 @@ func TestSessionFileFollowsTheTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	prof.Ticket.Links = true
-	m := New(prof, fake.New(0), Options{Session: session.Open(dir)})
+	m := New(one(prof, fake.New(0)), Options{Session: session.Open(dir)})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 60})
 	drain(t, m, m.Init())
 

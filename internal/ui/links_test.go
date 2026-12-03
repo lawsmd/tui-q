@@ -20,7 +20,7 @@ func newLinks(t *testing.T, id string, w, h int) *Model {
 		t.Fatal(err)
 	}
 	prof.Ticket.Links = true
-	m := New(prof, fake.New(0), Options{Ticket: id})
+	m := New(one(prof, fake.New(0)), Options{Ticket: id})
 	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 	drain(t, m, m.Init())
 	return m

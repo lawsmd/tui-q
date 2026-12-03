@@ -34,7 +34,7 @@ func TestBucketsAndTheSingleTabRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
 	drain(t, m, m.Init())
 
@@ -106,7 +106,7 @@ func TestBucketInfoTooltip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
 	drain(t, m, m.Init())
 

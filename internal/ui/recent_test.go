@@ -44,7 +44,7 @@ func TestRecentQueueListsLatestChangeFirstAPageAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	prov := fake.New(0)
-	m := New(prof, prov, Options{})
+	m := New(one(prof, prov), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
 	drain(t, m, m.Init())
 	m.activeQueue = 1
@@ -93,7 +93,7 @@ func TestRecentQueueLeftOutWithoutHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, historyless{fake.New(0)}, Options{})
+	m := New(one(prof, historyless{fake.New(0)}), Options{})
 	if len(m.queues) != 1 || m.queues[0].cfg.Name != "Work" {
 		t.Fatalf("queues %d", len(m.queues))
 	}

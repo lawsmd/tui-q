@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lawsmd/tui-q/internal/ops"
+	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/ticket"
 )
 
@@ -86,8 +87,7 @@ func (m *Model) jumpTo(text string) tea.Cmd {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	src := m.shownSource()
-	id, err := src.prov.Resolve(text)
+	src, id, err := m.resolve(text)
 	if err != nil {
 		m.notice = err.Error()
 		return nil
@@ -99,6 +99,40 @@ func (m *Model) jumpTo(text string) tea.Cmd {
 		}
 	}
 	return m.loadByID(src, id)
+}
+
+// resolve finds the ticket that text names: its source and its ID. A
+// source that owns the text is asked first (provider.Owner), then the
+// source of what is on screen, then the others in order. Without the
+// first, a platform that takes any key of letters and a number would
+// claim a ticket that another source holds. The error is the first
+// source's.
+func (m *Model) resolve(text string) (*source, string, error) {
+	shown := m.shownSource()
+	var order []*source
+	for _, src := range m.sources {
+		if o, ok := src.prov.(provider.Owner); ok && o.Owns(text) {
+			order = append(order, src)
+		}
+	}
+	order = append(order, shown)
+	order = append(order, m.sources...)
+	var first error
+	asked := map[*source]bool{}
+	for _, src := range order {
+		if asked[src] {
+			continue
+		}
+		asked[src] = true
+		id, err := src.prov.Resolve(text)
+		if err == nil {
+			return src, id, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return nil, "", first
 }
 
 // loadByID loads a ticket that no queue has supplied, and shows it in a

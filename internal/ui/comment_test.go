@@ -82,7 +82,7 @@ func (e *editors) box(t *testing.T) *fakeBox {
 }
 
 // newCommenting builds a model that can open a comment box.
-func newCommenting(t *testing.T, w, h int, opts Options) (*Model, *editors) {
+func newCommenting(t *testing.T, w, h int, opts Options, kept ...Source) (*Model, *editors) {
 	t.Helper()
 	prof, err := profile.Parse(testProfile)
 	if err != nil {
@@ -91,7 +91,7 @@ func newCommenting(t *testing.T, w, h int, opts Options) (*Model, *editors) {
 	eds := &editors{}
 	opts.OpenEditor = eds.open
 	opts.WarmEditor = func() { eds.warmed++ }
-	m := New(prof, fake.New(0), opts)
+	m := New(one(prof, fake.New(0), kept...), opts)
 	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 	drain(t, m, m.Init())
 	return m, eds
@@ -131,7 +131,7 @@ func TestCommentBoxNeedsAnEditorAndACommenter(t *testing.T) {
 	eds := &editors{}
 	// Wrapped in the interface, the fake provider can no longer comment.
 	prov := struct{ provider.Provider }{fake.New(0)}
-	m = New(prof, prov, Options{OpenEditor: eds.open, WarmEditor: func() { eds.warmed++ }})
+	m = New(one(prof, prov), Options{OpenEditor: eds.open, WarmEditor: func() { eds.warmed++ }})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 30})
 	drain(t, m, m.Init())
 	clickLayer(t, m, layerID(idRow, 0))
@@ -472,7 +472,7 @@ func TestCommentBoxGetsUnknownMessagesAndIsCoveredByPopups(t *testing.T) {
 
 func TestCommentBoxFollowsTheTicketTabOnShow(t *testing.T) {
 	dir := t.TempDir()
-	m, eds := newCommenting(t, 110, 31, Options{Drafts: drafts.Open(dir)})
+	m, eds := newCommenting(t, 110, 31, Options{}, Source{Drafts: drafts.Open(dir)})
 	first := openBox(t, m, eds)
 	first.text = "For the first"
 	send(t, m, editor.Changed{})
@@ -505,7 +505,7 @@ func TestCommentBoxFollowsTheTicketTabOnShow(t *testing.T) {
 
 func TestLeavingTheTicketKeepsTheDraft(t *testing.T) {
 	dir := t.TempDir()
-	m, eds := newCommenting(t, 110, 31, Options{Drafts: drafts.Open(dir)})
+	m, eds := newCommenting(t, 110, 31, Options{}, Source{Drafts: drafts.Open(dir)})
 	b := openBox(t, m, eds)
 	id := m.tabs[0].t.ID
 
@@ -766,7 +766,7 @@ func TestOneTicketHasACommentBox(t *testing.T) {
 		t.Fatal(err)
 	}
 	eds := &editors{}
-	m := New(prof, fake.New(0), Options{Ticket: "DEMO-104", OpenEditor: eds.open})
+	m := New(one(prof, fake.New(0)), Options{Ticket: "DEMO-104", OpenEditor: eds.open})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 31})
 	drain(t, m, m.Init())
 	b := eds.box(t)

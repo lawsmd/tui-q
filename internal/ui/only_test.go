@@ -37,7 +37,7 @@ func newOnly(t *testing.T, id string) (*Model, *searches) {
 		t.Fatal(err)
 	}
 	prov := &searches{Provider: fake.New(0)}
-	m := New(prof, prov, Options{Ticket: id})
+	m := New(one(prof, prov), Options{Ticket: id})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 30})
 	drain(t, m, m.Init())
 	return m, prov

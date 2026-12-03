@@ -54,7 +54,7 @@ func TestClickOnAPictureOpensItsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, size := range [][2]int{{110, 60}, {70, 80}} {
-		m := New(prof, fake.New(0), Options{Ticket: fake.PictureTicket, Files: attach.Open(t.TempDir())})
+		m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{Ticket: fake.PictureTicket})
 		var opened []string
 		m.openFile = func(path string) error {
 			opened = append(opened, path)

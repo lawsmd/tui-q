@@ -47,6 +47,8 @@ type source struct {
 	// kinds holds, per ticket, the kind of comment picked for it where
 	// that is not the first the provider lists.
 	kinds map[string]string
+	// ref names a ticket of the source to another program.
+	ref func(ticket.Ticket) string
 }
 
 // label is the heading for a field: the profile's label when it gives

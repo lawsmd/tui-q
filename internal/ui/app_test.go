@@ -13,6 +13,7 @@ import (
 
 	"github.com/lawsmd/tui-q/internal/ops"
 	"github.com/lawsmd/tui-q/profile"
+	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/provider/fake"
 )
 
@@ -80,10 +81,21 @@ func newModel(t *testing.T, w, h int) *Model {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 	drain(t, m, m.Init())
 	return m
+}
+
+// one is the sources of an interface with one platform. A source given
+// after the provider supplies what is kept for it.
+func one(prof *profile.Profile, prov provider.Provider, kept ...Source) []Source {
+	var s Source
+	if len(kept) > 0 {
+		s = kept[0]
+	}
+	s.Profile, s.Provider = prof, prov
+	return []Source{s}
 }
 
 func screen(m *Model) string { return ansi.Strip(m.View().Content) }

@@ -124,7 +124,8 @@ func Run(opts ...Option) error {
 	}
 	// Settings changed in the interface are kept per site. Without a place
 	// to keep them they last until the program exits.
-	uiOpts := ui.Options{Actions: cfg.actions, Sections: cfg.sections, Fields: cfg.fields}
+	var uiOpts ui.Options
+	src := ui.Source{Profile: prof, Provider: prov, Actions: cfg.actions, Sections: cfg.sections, Fields: cfg.fields}
 	if command != "" {
 		id, err := ticketArg(prov, command, args)
 		if err != nil {
@@ -134,16 +135,16 @@ func Run(opts ...Option) error {
 		uiOpts.Ticket = id
 	}
 	if path, err := prefs.Path(site); err == nil {
-		uiOpts.Prefs = prefs.Open(path)
+		src.Prefs = prefs.Open(path)
 	}
 	if dir, err := drafts.Dir(site); err == nil {
-		uiOpts.Drafts = drafts.Open(dir)
+		src.Drafts = drafts.Open(dir)
 	}
 	if path, err := people.Path(site); err == nil {
-		uiOpts.People = people.Open(path)
+		src.People = people.Open(path)
 	}
 	if dir, err := attach.Dir(site); err == nil {
-		uiOpts.Files = attach.Open(dir)
+		src.Files = attach.Open(dir)
 	}
 	if dir, err := session.Dir(site); err == nil {
 		uiOpts.Session = session.Open(dir)
@@ -153,7 +154,7 @@ func Run(opts ...Option) error {
 	uiOpts.OpenEditor, uiOpts.WarmEditor = editor.Open, editor.Warm
 	uiOpts.OpenPicture = editor.OpenPicture
 	defer editor.Shutdown()
-	model := ui.New(prof, prov, uiOpts)
+	model := ui.New([]ui.Source{src}, uiOpts)
 	_, err = tea.NewProgram(model).Run()
 	model.Close()
 	return err

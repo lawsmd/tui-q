@@ -167,9 +167,9 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 	// keep it apart from the name.
 	names := make([]string, len(m.queues))
 	for i, q := range m.queues {
-		names[i] = q.cfg.Name
+		names[i] = q.name
 		if len(q.tickets) > 0 || !q.loadedAt.IsZero() {
-			names[i] = fmt.Sprintf("%s (%d)", q.cfg.Name, q.count())
+			names[i] = fmt.Sprintf("%s (%d)", q.name, q.count())
 		}
 	}
 
