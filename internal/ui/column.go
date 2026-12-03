@@ -16,38 +16,38 @@ import (
 const gearGlyph = "☼"
 
 // icons reports whether the profile maps the values of a field to icons.
-func (m *Model) icons(name string) bool {
-	return len(m.prof.Fields[name].Icons) > 0
+func (m *Model) icons(src *source, name string) bool {
+	return len(src.prof.Fields[name].Icons) > 0
 }
 
 // withIcon puts the icon of a value before it, for the places that have
 // room for both.
-func (m *Model) withIcon(name, value string) string {
-	if g, ok := m.prof.Fields[name].Icon(value); ok {
+func (m *Model) withIcon(src *source, name, value string) string {
+	if g, ok := src.prof.Fields[name].Icon(value); ok {
 		return g + " " + value
 	}
 	return value
 }
 
 // person reports whether a field holds people.
-func (m *Model) person(name string) bool {
-	return name == ticket.FieldAssignee || m.prof.Fields[name].Type == "user"
+func (m *Model) person(src *source, name string) bool {
+	return name == ticket.FieldAssignee || src.prof.Fields[name].Type == "user"
 }
 
 // cell is the text of one field of a ticket as a table shows it, which
 // follows the settings of the field.
-func (m *Model) cell(t ticket.Ticket, name string) string {
+func (m *Model) cell(src *source, t ticket.Ticket, name string) string {
 	value := t.Field(name).String()
-	if m.icons(name) {
-		g, _ := m.prof.Fields[name].Icon(value)
+	if m.icons(src, name) {
+		g, _ := src.prof.Fields[name].Icon(value)
 		return g
 	}
-	if m.person(name) && m.prefs.Column(name).FirstName {
+	if m.person(src, name) && src.prefs.Column(name).FirstName {
 		return firstNames(value)
 	}
 	// A recent queue is in the order of the time it shows, so that time
 	// keeps its hour and minute.
-	if m.prefs.DateOnly && name != provider.FieldTouched {
+	if src.prefs.DateOnly && name != provider.FieldTouched {
 		return dateOnly(value)
 	}
 	return value
@@ -82,6 +82,7 @@ func firstNames(value string) string {
 // profile gives the queue, then the other built-in fields, then the other
 // fields of the profile by name.
 func (m *Model) choices(q *queue) []string {
+	src := q.src
 	out := append([]string(nil), q.cfg.Columns...)
 	add := func(name string) {
 		if !slices.Contains(out, name) {
@@ -92,8 +93,8 @@ func (m *Model) choices(q *queue) []string {
 		ticket.FieldAssignee, ticket.FieldPriority, ticket.FieldCreated, ticket.FieldUpdated} {
 		add(name)
 	}
-	custom := make([]string, 0, len(m.prof.Fields))
-	for name := range m.prof.Fields {
+	custom := make([]string, 0, len(src.prof.Fields))
+	for name := range src.prof.Fields {
 		custom = append(custom, name)
 	}
 	sort.Strings(custom)
@@ -106,7 +107,8 @@ func (m *Model) choices(q *queue) []string {
 // shown lists the columns of a queue's table: the user's pick when there
 // is one, in the order of choices, and the profile's columns otherwise.
 func (m *Model) shown(q *queue) []string {
-	pick := m.prefs.View(q.cfg.Name).Show
+	src := q.src
+	pick := src.prefs.View(q.cfg.Name).Show
 	if len(pick) == 0 {
 		return q.cfg.Columns
 	}
@@ -130,6 +132,7 @@ func (m *Model) viewMenu(x, y int) {
 		return
 	}
 	q := m.queues[m.activeQueue]
+	src := q.src
 	check := func(on bool) string {
 		if on {
 			return "[x] "
@@ -156,7 +159,7 @@ func (m *Model) viewMenu(x, y int) {
 	items := []menuItem{{label: "Columns"}}
 	for _, name := range m.choices(q) {
 		on := slices.Contains(shown, name)
-		items = append(items, menuItem{check(on) + m.label(name), func() tea.Cmd {
+		items = append(items, menuItem{check(on) + src.label(name), func() tea.Cmd {
 			next := append([]string(nil), shown...)
 			if on {
 				// A table keeps at least one column.
@@ -170,31 +173,31 @@ func (m *Model) viewMenu(x, y int) {
 			if sameSet(next, q.cfg.Columns) {
 				next = nil
 			}
-			v := m.prefs.View(q.cfg.Name)
+			v := src.prefs.View(q.cfg.Name)
 			v.Show = next
-			return again(m.prefs.SetView(q.cfg.Name, v))
+			return again(src.prefs.SetView(q.cfg.Name, v))
 		}})
 	}
 
 	var options []menuItem
 	for _, name := range m.choices(q) {
-		if !m.person(name) {
+		if !m.person(src, name) {
 			continue
 		}
-		c := m.prefs.Column(name)
-		label := check(c.FirstName) + "Show " + strings.ToLower(m.label(name)) + " first name only"
+		c := src.prefs.Column(name)
+		label := check(c.FirstName) + "Show " + strings.ToLower(src.label(name)) + " first name only"
 		options = append(options, menuItem{label, func() tea.Cmd {
 			c.FirstName = !c.FirstName
-			return again(m.prefs.SetColumn(name, c))
+			return again(src.prefs.SetColumn(name, c))
 		}})
 	}
-	options = append(options, menuItem{check(m.prefs.DateOnly) + "Show dates without the time", func() tea.Cmd {
-		return again(m.prefs.SetDateOnly(!m.prefs.DateOnly))
+	options = append(options, menuItem{check(src.prefs.DateOnly) + "Show dates without the time", func() tea.Cmd {
+		return again(src.prefs.SetDateOnly(!src.prefs.DateOnly))
 	}})
-	if v := m.prefs.View(q.cfg.Name); len(v.Widths) > 0 {
+	if v := src.prefs.View(q.cfg.Name); len(v.Widths) > 0 {
 		options = append(options, menuItem{"Reset column widths", func() tea.Cmd {
 			v.Widths = nil
-			return again(m.prefs.SetView(q.cfg.Name, v))
+			return again(src.prefs.SetView(q.cfg.Name, v))
 		}})
 	}
 	if len(options) > 0 {

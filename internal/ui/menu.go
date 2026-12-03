@@ -39,9 +39,9 @@ func (m *Model) showMenu(title string, x, y int, items []menuItem) {
 
 // openMenu opens the context menu of a ticket: by a right-click or
 // middle-click on a row or card, or by a click on the menu button.
-func (m *Model) openMenu(t ticket.Ticket, x, y int) {
+func (m *Model) openMenu(src *source, t ticket.Ticket, x, y int) {
 	items := []menuItem{
-		{"Open", func() tea.Cmd { return m.openTicket(t) }},
+		{"Open", func() tea.Cmd { return m.openTicket(src, t) }},
 	}
 	if t.URL != "" {
 		items = append(items,
@@ -51,14 +51,14 @@ func (m *Model) openMenu(t ticket.Ticket, x, y int) {
 	}
 	items = append(items,
 		menuItem{"Copy key", func() tea.Cmd { return m.copy(t.Key, t.Key) }},
-		menuItem{"Move to...", func() tea.Cmd { return m.loadTransitions(t, x, y) }},
+		menuItem{"Move to...", func() tea.Cmd { return m.loadTransitions(src, t, x, y) }},
 	)
-	if m.me.ID != "" && !strings.EqualFold(t.Assignee, m.me.Name) {
-		items = append(items, menuItem{"Assign to me", func() tea.Cmd { return m.assign(t, m.me) }})
+	if src.me.ID != "" && !strings.EqualFold(t.Assignee, src.me.Name) {
+		items = append(items, menuItem{"Assign to me", func() tea.Cmd { return m.assign(src, t, src.me) }})
 	}
-	items = append(items, menuItem{"Assign to...", func() tea.Cmd { m.assignMenu(t, x, y); return nil }})
-	for _, i := range m.actionsFor(t) {
-		items = append(items, menuItem{m.actions[i].Name, func() tea.Cmd { return m.runAction(m.actions[i], t) }})
+	items = append(items, menuItem{"Assign to...", func() tea.Cmd { m.assignMenu(src, t, x, y); return nil }})
+	for _, i := range m.actionsFor(src, t) {
+		items = append(items, menuItem{src.actions[i].Name, func() tea.Cmd { return m.runAction(src, src.actions[i], t) }})
 	}
 	m.showMenu(t.Key, x, y, items)
 }

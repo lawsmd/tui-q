@@ -176,7 +176,7 @@ func BenchmarkPrewarm(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		forgetRendered()
-		m.prewarm(t)
+		m.prewarm(m.sources[0], t)
 	}
 }
 

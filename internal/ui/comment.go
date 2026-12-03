@@ -41,7 +41,8 @@ const draftDelay = 500 * time.Millisecond
 // most: showing another ticket or a queue closes it and keeps its text as
 // a draft.
 type composer struct {
-	// id and key name the ticket.
+	// src is the source of the ticket, and id and key name it.
+	src     *source
 	id, key string
 	// box is the editor, or nil until it has opened.
 	box editor.Box
@@ -71,6 +72,7 @@ type composer struct {
 // composerOpenedMsg carries the editor for the comment on one ticket, or
 // why it could not be opened.
 type composerOpenedMsg struct {
+	src *source
 	id  string
 	box editor.Box
 	err error
@@ -83,27 +85,31 @@ type draftSaveMsg struct{ n int }
 // commentedMsg reports a comment that was sent. changed is what the read
 // back of the ticket gave.
 type commentedMsg struct {
-	id string
+	src *source
+	id  string
 	// mentioned is the people the comment mentions.
 	mentioned []ticket.User
 	changed   tea.Msg
 }
 
-// commenter returns the provider's way to add a comment, or nil when the
-// provider or this build has none.
-func (m *Model) commenter() provider.Commenter {
+// of reports whether the box is for the ticket of a source with this ID.
+func (c *composer) of(src *source, id string) bool { return c.src == src && c.id == id }
+
+// commenter returns the way a source's provider adds a comment, or nil
+// when the provider or this build has none.
+func (m *Model) commenter(src *source) provider.Commenter {
 	if m.openEditor == nil {
 		return nil
 	}
-	c, _ := m.prov.(provider.Commenter)
+	c, _ := src.prov.(provider.Commenter)
 	return c
 }
 
 // commentKind is the kind the comment on a ticket will be posted as: the
 // one picked for it, or the first the provider lists. It is empty for a
 // provider with no kinds.
-func (m *Model) commentKind(id string) string {
-	cm := m.commenter()
+func (m *Model) commentKind(src *source, id string) string {
+	cm := m.commenter(src)
 	if cm == nil {
 		return ""
 	}
@@ -112,7 +118,7 @@ func (m *Model) commentKind(id string) string {
 		return ""
 	}
 	for _, k := range kinds {
-		if k.ID == m.kinds[id] {
+		if k.ID == src.kinds[id] {
 			return k.ID
 		}
 	}
@@ -124,7 +130,8 @@ func (m *Model) commentKind(id string) string {
 // present kind when n is negative.
 func (m *Model) pickCommentKind(n int) {
 	t, ok := m.shownTicket()
-	cm := m.commenter()
+	src := m.shownSource()
+	cm := m.commenter(src)
 	if !ok || cm == nil {
 		return
 	}
@@ -133,23 +140,23 @@ func (m *Model) pickCommentKind(n int) {
 		return
 	}
 	if n < 0 {
-		now := m.commentKind(t.ID)
+		now := m.commentKind(src, t.ID)
 		for i, k := range kinds {
 			if k.ID == now {
 				n = (i + 1) % len(kinds)
 			}
 		}
 	}
-	if m.kinds == nil {
-		m.kinds = map[string]string{}
+	if src.kinds == nil {
+		src.kinds = map[string]string{}
 	}
-	m.kinds[t.ID] = kinds[n].ID
+	src.kinds[t.ID] = kinds[n].ID
 }
 
 // warmEditor gets the editor ready the first time a ticket is shown, and
 // keeps it ready from then on, so that a box opens at once.
-func (m *Model) warmEditor() {
-	if m.warm != nil && m.commenter() != nil {
+func (m *Model) warmEditor(src *source) {
+	if m.warm != nil && m.commenter(src) != nil {
 		m.warm()
 		m.warm = nil
 	}
@@ -166,14 +173,14 @@ func (m *Model) shownTicket() (ticket.Ticket, bool) {
 
 // openComposer opens the comment box for a ticket with the draft kept for
 // it. The keyboard stays where it is.
-func (m *Model) openComposer(t ticket.Ticket) tea.Cmd {
-	cm := m.commenter()
+func (m *Model) openComposer(src *source, t ticket.Ticket) tea.Cmd {
+	cm := m.commenter(src)
 	if cm == nil || t.ID == "" {
 		return nil
 	}
 	m.closeComposer(true)
-	draft := m.drafts.Get(t.ID)
-	m.composer = &composer{id: t.ID, key: t.Key, filled: strings.TrimSpace(draft) != "", crowd: &crowd{}}
+	draft := src.drafts.Get(t.ID)
+	m.composer = &composer{src: src, id: t.ID, key: t.Key, filled: strings.TrimSpace(draft) != "", crowd: &crowd{}}
 	m.composer.crowd.set(t.People)
 	open := m.openEditor
 	cfg := editor.Config{
@@ -184,7 +191,7 @@ func (m *Model) openComposer(t ticket.Ticket) tea.Cmd {
 		Background: m.styles.ComposerBack,
 		// The editor calls this from its own goroutine while the user
 		// types a name, so it does not go through the operation runner.
-		Mentions: mentions(m.prov, m.people, t.ID, m.composer.crowd),
+		Mentions: mentions(src.prov, src.people, t.ID, m.composer.crowd),
 	}
 	// Opening starts a page in a browser, which takes too long for Update.
 	// It waits for the box before it to have closed: a box that closes
@@ -195,7 +202,7 @@ func (m *Model) openComposer(t ticket.Ticket) tea.Cmd {
 			<-gone
 		}
 		box, err := open(cfg)
-		return composerOpenedMsg{id: t.ID, box: box, err: err}, nil
+		return composerOpenedMsg{src: src, id: t.ID, box: box, err: err}, nil
 	})
 }
 
@@ -283,7 +290,7 @@ func (c *crowd) get() []ticket.User {
 // composerOpened takes the editor that openComposer asked for.
 func (m *Model) composerOpened(msg composerOpenedMsg) tea.Cmd {
 	c := m.composer
-	if c == nil || c.id != msg.id || c.box != nil {
+	if c == nil || !c.of(msg.src, msg.id) || c.box != nil {
 		// The ticket left the screen while the editor was opening.
 		if msg.box != nil {
 			m.retire(msg.box)
@@ -308,13 +315,14 @@ func (m *Model) composerOpened(msg composerOpenedMsg) tea.Cmd {
 // screen. A box that failed to open is tried again.
 func (m *Model) writeComment() tea.Cmd {
 	t, ok := m.shownTicket()
-	if !ok || m.commenter() == nil {
+	src := m.shownSource()
+	if !ok || m.commenter(src) == nil {
 		return nil
 	}
 	var cmd tea.Cmd
-	if m.composer == nil || m.composer.id != t.ID {
+	if m.composer == nil || !m.composer.of(src, t.ID) {
 		m.noEditor = ""
-		cmd = m.openComposer(t)
+		cmd = m.openComposer(src, t)
 	}
 	m.focusComposer(true)
 	return cmd
@@ -341,7 +349,7 @@ func (m *Model) saveDraft() {
 	if c == nil || c.box == nil || !c.changed {
 		return
 	}
-	if err := m.drafts.Set(c.id, c.box.Text()); err != nil {
+	if err := c.src.drafts.Set(c.id, c.box.Text()); err != nil {
 		m.notice = "The draft is kept until tui-q exits, but saving it failed: " + err.Error()
 	}
 }
@@ -393,14 +401,14 @@ func (m *Model) discardComment() {
 	if c == nil {
 		return
 	}
-	id, key := c.id, c.key
-	had := m.drafts.Get(id) != "" || (c.box != nil && strings.TrimSpace(c.box.Text()) != "")
+	src, id, key := c.src, c.id, c.key
+	had := src.drafts.Get(id) != "" || (c.box != nil && strings.TrimSpace(c.box.Text()) != "")
 	m.closeComposer(false)
-	if err := m.drafts.Set(id, ""); err != nil {
+	if err := src.drafts.Set(id, ""); err != nil {
 		m.notice = "Removing the draft failed: " + err.Error()
 		return
 	}
-	delete(m.kinds, id)
+	delete(src.kinds, id)
 	if had {
 		m.notice = "Discarded the comment on " + key
 	}
@@ -414,7 +422,7 @@ func (m *Model) Close() {
 	m.closeComposer(true)
 	m.settle()
 	closeAll(m.openPictures())
-	m.pics, m.picsOf = nil, ""
+	m.pics, m.picsOf, m.picsSrc = nil, "", nil
 	if m.session != nil {
 		_ = m.session.Close()
 	}
@@ -423,8 +431,13 @@ func (m *Model) Close() {
 // sendComment posts the text of the comment box as a comment on its
 // ticket. The box and the draft stay until the platform has taken it.
 func (m *Model) sendComment() tea.Cmd {
-	c, cm := m.composer, m.commenter()
-	if c == nil || c.box == nil || cm == nil {
+	c := m.composer
+	if c == nil || c.box == nil {
+		return nil
+	}
+	src := c.src
+	cm := m.commenter(src)
+	if cm == nil {
 		return nil
 	}
 	if strings.TrimSpace(c.box.Text()) == "" {
@@ -433,7 +446,7 @@ func (m *Model) sendComment() tea.Cmd {
 	}
 	box, id, key := c.box, c.id, c.key
 	mentioned := people.Links(c.box.Text())
-	kind, what := m.commentKind(id), "Commented on "+key
+	kind, what := m.commentKind(src, id), "Commented on "+key
 	for _, k := range cm.CommentKinds() {
 		if k.ID == kind {
 			what = "Commented on " + key + " (" + k.Name + ")"
@@ -449,23 +462,24 @@ func (m *Model) sendComment() tea.Cmd {
 		if err := cm.AddComment(ctx, id, kind, body); err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
-		return commentedMsg{id: id, mentioned: mentioned, changed: m.reloaded(ctx, report, id, what)}, nil
+		return commentedMsg{src: src, id: id, mentioned: mentioned, changed: m.reloaded(src, ctx, report, id, what)}, nil
 	})
 }
 
 // commented clears away a comment that was sent. The box is closed, and
 // opens again empty.
 func (m *Model) commented(msg commentedMsg) {
-	if c := m.composer; c != nil && c.id == msg.id {
+	src := msg.src
+	if c := m.composer; c != nil && c.of(src, msg.id) {
 		m.closeComposer(false)
 	}
-	delete(m.kinds, msg.id)
-	if err := m.drafts.Set(msg.id, ""); err != nil {
+	delete(src.kinds, msg.id)
+	if err := src.drafts.Set(msg.id, ""); err != nil {
 		m.notice = "Removing the draft failed: " + err.Error()
 	}
 	// The people mentioned are offered first after the next "@". Failing to
 	// save them costs a search and is not worth a notice.
-	_ = m.people.Note(msg.mentioned...)
+	_ = src.people.Note(msg.mentioned...)
 }
 
 // ticketBody is the part of a ticket view's area under its row of
@@ -511,11 +525,12 @@ type boxPlace struct {
 // the lines there are with the box, and scrolls a box that has just been
 // given the keyboard into view.
 func (tab *ticketTab) placeBox(m *Model, c area, n, at int) boxPlace {
-	if m.commenter() == nil || tab.t.ID == "" || at < 0 || c.h <= 0 || c.w <= 0 {
+	src := tab.src
+	if m.commenter(src) == nil || tab.t.ID == "" || at < 0 || c.h <= 0 || c.w <= 0 {
 		return boxPlace{}
 	}
 	cm := m.composer
-	if cm != nil && cm.id != tab.t.ID {
+	if cm != nil && !cm.of(src, tab.t.ID) {
 		cm = nil
 	}
 	p := boxPlace{on: true, rows: editorRows(cm, c.h)}
@@ -565,8 +580,9 @@ func (m *Model) composerPlace() boxPlace {
 // stops it drawing while something is shown over it.
 func (m *Model) syncComposer() tea.Cmd {
 	t, shown := m.shownTicket()
+	src := m.shownSource()
 	c := m.composer
-	if c != nil && (!shown || t.ID != c.id) {
+	if c != nil && (!shown || !c.of(src, t.ID)) {
 		m.closeComposer(true)
 		c = nil
 	}
@@ -577,7 +593,7 @@ func (m *Model) syncComposer() tea.Cmd {
 		if m.noEditor != "" {
 			return nil
 		}
-		return m.openComposer(t)
+		return m.openComposer(src, t)
 	}
 	c.crowd.set(t.People)
 	if c.box == nil {
@@ -611,7 +627,7 @@ func (m *Model) composerKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "ctrl+s", "ctrl+enter":
 		return m.sendComment(), true
 	case "ctrl+k":
-		if cm := m.commenter(); cm != nil && len(cm.CommentKinds()) > 1 {
+		if cm := m.commenter(c.src); cm != nil && len(cm.CommentKinds()) > 1 {
 			m.pickCommentKind(-1)
 			return nil, true
 		}
@@ -703,10 +719,10 @@ const composerName = "Write a comment"
 // it is in view: the name of the box, the kinds of comment and the buttons.
 // Everything about the box that can be read or clicked is on that border.
 // The rest of the box is drawn with the column, from composerLines.
-func (m *Model) composerLayers(t ticket.Ticket, at boxPlace) []*lipgloss.Layer {
+func (m *Model) composerLayers(src *source, t ticket.Ticket, at boxPlace) []*lipgloss.Layer {
 	s := m.styles
 	c := m.composer
-	if c != nil && c.id != t.ID {
+	if c != nil && !c.of(src, t.ID) {
 		c = nil
 	}
 	var layers []*lipgloss.Layer
@@ -746,9 +762,9 @@ func (m *Model) composerLayers(t ticket.Ticket, at boxPlace) []*lipgloss.Layer {
 
 	// The kinds of comment follow the name, with the one the comment will
 	// be posted as marked. A click on a kind picks it.
-	if cm := m.commenter(); open && cm != nil {
+	if cm := m.commenter(src); open && cm != nil {
 		if kinds := cm.CommentKinds(); len(kinds) > 1 {
-			now, x := m.commentKind(t.ID), panel.x+used
+			now, x := m.commentKind(src, t.ID), panel.x+used
 			for i, k := range kinds {
 				style := s.ComposerKind
 				if k.ID == now {

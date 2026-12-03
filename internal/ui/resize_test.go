@@ -47,7 +47,7 @@ func TestDragOnAColumnEdgeSizesTheColumn(t *testing.T) {
 	if q.cols[0].width != was[0].width+4 || q.cols[flex].width != was[flex].width-4 {
 		t.Fatalf("after widening the first column: %+v, was %+v", q.cols, was)
 	}
-	if got := m.prefs.View(name).Widths[was[0].name]; got != was[0].width+4 {
+	if got := m.sources[0].prefs.View(name).Widths[was[0].name]; got != was[0].width+4 {
 		t.Fatalf("saved width = %d", got)
 	}
 	checkFrames(t, m, "resized column")
@@ -72,10 +72,10 @@ func TestDragOnAColumnEdgeSizesTheColumn(t *testing.T) {
 	}
 
 	// Esc calls a drag off.
-	saved := m.prefs.View(name).Widths[was[0].name]
+	saved := m.sources[0].prefs.View(name).Widths[was[0].name]
 	dragEdge(t, m, 0, -5, true)
 	m.View()
-	if got := m.prefs.View(name).Widths[was[0].name]; got != saved || m.resize != nil {
+	if got := m.sources[0].prefs.View(name).Widths[was[0].name]; got != saved || m.resize != nil {
 		t.Fatalf("width after Esc = %d, want %d", got, saved)
 	}
 
@@ -84,7 +84,7 @@ func TestDragOnAColumnEdgeSizesTheColumn(t *testing.T) {
 	clickItem(t, m, "Reset column widths")
 	send(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	m.View()
-	if len(m.prefs.View(name).Widths) != 0 || q.cols[0].width != was[0].width {
+	if len(m.sources[0].prefs.View(name).Widths) != 0 || q.cols[0].width != was[0].width {
 		t.Fatalf("after the reset: %+v", q.cols)
 	}
 }

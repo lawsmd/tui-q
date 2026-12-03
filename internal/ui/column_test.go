@@ -83,7 +83,7 @@ func TestViewGearPicksColumnsAndOptions(t *testing.T) {
 	clickLayer(t, m, idGear)
 	clickItem(t, m, "[x] Priority")
 	clickItem(t, m, "[ ] Status")
-	if got := m.prefs.View("All").Show; len(got) != 0 {
+	if got := m.sources[0].prefs.View("All").Show; len(got) != 0 {
 		t.Fatalf("saved pick = %v, want none", got)
 	}
 }

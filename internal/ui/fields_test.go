@@ -19,9 +19,9 @@ func sidebarText(m *Model) string {
 
 func TestInstanceFieldsFollowTheProfilesOnTheTicketsTheyApplyTo(t *testing.T) {
 	m := newModel(t, 120, 40)
-	profiles := len(m.prof.Ticket.Sidebar)
+	profiles := len(m.sources[0].prof.Ticket.Sidebar)
 	// The profile's sidebar has the labels already.
-	m.fields = []ext.Fields{{
+	m.sources[0].fields = []ext.Fields{{
 		Names:   []string{fake.FieldParent, "labels"},
 		Applies: func(t ticket.Ticket) bool { return t.Type == "Task" },
 	}}
@@ -44,8 +44,8 @@ func TestInstanceFieldsFollowTheProfilesOnTheTicketsTheyApplyTo(t *testing.T) {
 	if strings.Count(out, "Labels") != 1 {
 		t.Fatalf("a field of the profile is drawn again\n%s", out)
 	}
-	if len(m.prof.Ticket.Sidebar) != profiles || len(m.tabs[1].sideFields(m)) != profiles+1 {
-		t.Fatalf("sidebar fields %v, profile's %v", m.tabs[1].sideFields(m), m.prof.Ticket.Sidebar)
+	if len(m.sources[0].prof.Ticket.Sidebar) != profiles || len(m.tabs[1].sideFields(m)) != profiles+1 {
+		t.Fatalf("sidebar fields %v, profile's %v", m.tabs[1].sideFields(m), m.sources[0].prof.Ticket.Sidebar)
 	}
 	// The field can be clicked, as one of the profile's can.
 	clickField(t, m, fake.FieldParent)
@@ -57,7 +57,7 @@ func TestInstanceFieldsFollowTheProfilesOnTheTicketsTheyApplyTo(t *testing.T) {
 
 func TestTicketFieldIsPickedFromASearch(t *testing.T) {
 	m := newModel(t, 120, 40)
-	m.fields = []ext.Fields{{Names: []string{fake.FieldParent}}}
+	m.sources[0].fields = []ext.Fields{{Names: []string{fake.FieldParent}}}
 	clickLayer(t, m, layerID(idRow, 0))
 	key := m.tabs[0].t.Key
 	parent := func() ticket.Value { return stored(t, m, key).Field(fake.FieldParent) }

@@ -95,7 +95,7 @@ func TestReadingATicketRendersItBeforeItIsDrawn(t *testing.T) {
 	forgetRendered()
 	tk := m.tabs[0].t
 	tk.Body = "The export **drops rows**."
-	m.prewarm(tk)
+	m.prewarm(m.sources[0], tk)
 	if !isRendered(tk.Body, w) {
 		t.Fatal("the body was not rendered by the command that read the ticket")
 	}

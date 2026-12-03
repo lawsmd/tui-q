@@ -46,7 +46,7 @@ func TestSectionSitsAboveDetailsAtEverySize(t *testing.T) {
 		m := newModel(t, w, 30)
 		var reads atomic.Int32
 		last := "new"
-		m.sections = []ext.Section{testSection(&reads, &last)}
+		m.sources[0].sections = []ext.Section{testSection(&reads, &last)}
 		clickLayer(t, m, layerID(idRow, 0))
 		out := screen(m)
 		probe, details := strings.Index(out, "probe"), strings.Index(out, "Details")
@@ -66,7 +66,7 @@ func TestSectionLineRunsItsActionsAndReadsAgain(t *testing.T) {
 	m := newModel(t, 110, 30)
 	var reads atomic.Int32
 	last := "new"
-	m.sections = []ext.Section{testSection(&reads, &last)}
+	m.sources[0].sections = []ext.Section{testSection(&reads, &last)}
 	clickLayer(t, m, layerID(idRow, 0))
 	if reads.Load() != 1 {
 		t.Fatalf("reads after opening = %d", reads.Load())
@@ -96,7 +96,7 @@ func TestSectionLineRunsItsActionsAndReadsAgain(t *testing.T) {
 func TestSectionShowsItsErrorAndSkipsTicketsItDoesNotApplyTo(t *testing.T) {
 	m := newModel(t, 110, 30)
 	first := m.queues[0].tickets[0].ID
-	m.sections = []ext.Section{{
+	m.sources[0].sections = []ext.Section{{
 		Title:   "probe",
 		Applies: func(t ticket.Ticket) bool { return t.ID == first },
 		Read: func(context.Context, ticket.Ticket) ([]ext.Line, error) {
@@ -118,9 +118,9 @@ func TestSectionReadForAnotherTicketIsDropped(t *testing.T) {
 	m := newModel(t, 110, 30)
 	var reads atomic.Int32
 	last := "new"
-	m.sections = []ext.Section{testSection(&reads, &last)}
+	m.sources[0].sections = []ext.Section{testSection(&reads, &last)}
 	clickLayer(t, m, layerID(idRow, 0))
-	send(t, m, sectionReadMsg{ticketID: "nobody", i: 0, lines: []ext.Line{{Text: "stale"}}})
+	send(t, m, sectionReadMsg{src: m.sources[0], ticketID: "nobody", i: 0, lines: []ext.Line{{Text: "stale"}}})
 	if strings.Contains(screen(m), "stale") {
 		t.Fatal("a read for another ticket was shown")
 	}

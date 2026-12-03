@@ -254,7 +254,7 @@ func TestFrameMatchesPaneAtEverySize(t *testing.T) {
 
 	m.activeQueue = 2
 	checkFrames(t, m, "board")
-	m.openMenu(m.queues[2].tickets[0], 150, 38)
+	m.openMenu(m.sources[0], m.queues[2].tickets[0], 150, 38)
 	checkFrames(t, m, "menu")
 	m.menu = nil
 	m.drag = &drag{index: 0, x: 159, y: 39}
@@ -369,7 +369,7 @@ func TestCommentsAreNewestFirstUntilToggled(t *testing.T) {
 	}
 
 	clickLayer(t, m, idCommentOrder)
-	if !m.prefs.CommentsOldestFirst {
+	if !m.sources[0].prefs.CommentsOldestFirst {
 		t.Fatal("the click did not change the setting")
 	}
 	if newest, oldest := order(); newest < oldest {

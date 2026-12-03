@@ -12,6 +12,8 @@ import (
 type resize struct {
 	queue string
 	field string
+	// prefs is where the widths of the queue are kept.
+	prefs *prefs.Store
 	// sign is 1 when a move to the right widens the column, -1 when it
 	// narrows it.
 	sign int
@@ -34,9 +36,9 @@ func (m *Model) startResize(x, n int) {
 	spare := max(q.cols[q.flex].width-minTitleWidth, 0)
 	m.notice = ""
 	m.resize = &resize{
-		queue: q.cfg.Name, field: c.name, sign: sign,
+		queue: q.cfg.Name, field: c.name, prefs: q.src.prefs, sign: sign,
 		x: x, width: c.width, most: max(c.width+spare, minColumnWidth),
-		before: m.prefs.View(q.cfg.Name),
+		before: q.src.prefs.View(q.cfg.Name),
 	}
 }
 
@@ -44,21 +46,21 @@ func (m *Model) startResize(x, n int) {
 // button is let go.
 func (m *Model) resizeTo(x int) {
 	r := m.resize
-	v := m.prefs.View(r.queue)
+	v := r.prefs.View(r.queue)
 	widths := maps.Clone(v.Widths)
 	if widths == nil {
 		widths = map[string]int{}
 	}
 	widths[r.field] = clamp(r.width+r.sign*(x-r.x), minColumnWidth, r.most)
 	v.Widths = widths
-	m.prefs.PutView(r.queue, v)
+	r.prefs.PutView(r.queue, v)
 }
 
 // endResize saves the width the drag ended on.
 func (m *Model) endResize() tea.Cmd {
 	r := m.resize
 	m.resize = nil
-	if err := m.prefs.SetView(r.queue, m.prefs.View(r.queue)); err != nil {
+	if err := r.prefs.SetView(r.queue, r.prefs.View(r.queue)); err != nil {
 		m.notice = "The width is set for now, but saving it failed: " + err.Error()
 	}
 	return nil
@@ -69,6 +71,6 @@ func (m *Model) cancelResize() {
 	if m.resize == nil {
 		return
 	}
-	m.prefs.PutView(m.resize.queue, m.resize.before)
+	m.resize.prefs.PutView(m.resize.queue, m.resize.before)
 	m.resize = nil
 }

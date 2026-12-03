@@ -60,12 +60,12 @@ func TestRecentQueueListsLatestChangeFirstAPageAtATime(t *testing.T) {
 		}
 	}
 	// The time of the change stays when dates are shown without times.
-	m.prefs.DateOnly = true
+	m.sources[0].prefs.DateOnly = true
 	stamp := q.tickets[0].Field(provider.FieldTouched).String()
 	if len(stamp) != 16 || !strings.Contains(screen(m), stamp) {
 		t.Fatalf("with dates only, the screen lacks the time %q\n%s", stamp, screen(m))
 	}
-	m.prefs.DateOnly = false
+	m.sources[0].prefs.DateOnly = false
 
 	clickLayer(t, m, layerID(idPageNext, 0))
 	if got := strings.Join(keysShown(q), " "); got != "DEMO-106 DEMO-112" {

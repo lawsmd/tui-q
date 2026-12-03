@@ -146,12 +146,12 @@ func (q *queue) cardHeight() int {
 // card draws one ticket as a bordered card cardW cells wide. The first
 // line leaves room at its right end for the menu button.
 func (q *queue) card(m *Model, t ticket.Ticket, border lipgloss.Style) []string {
-	s := m.styles
+	s, src := m.styles, q.src
 	inner := q.cardW - 4
 	var lines []string
 	for _, name := range q.cfg.Card {
 		value := t.Field(name).String()
-		if m.prefs.DateOnly {
+		if src.prefs.DateOnly {
 			value = dateOnly(value)
 		}
 		switch name {
@@ -171,9 +171,9 @@ func (q *queue) card(m *Model, t ticket.Ticket, border lipgloss.Style) []string 
 			}
 		default:
 			if value == "" {
-				value = "no " + strings.ToLower(m.label(name))
+				value = "no " + strings.ToLower(src.label(name))
 			}
-			lines = append(lines, s.Faint.Render(fit(m.withIcon(name, value), inner)))
+			lines = append(lines, s.Faint.Render(fit(m.withIcon(src, name, value), inner)))
 		}
 	}
 	return box(lines, q.cardW, border)

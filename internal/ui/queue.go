@@ -39,6 +39,8 @@ const (
 
 // queue is one top-level tab and the tickets its query returned.
 type queue struct {
+	// src is the source the queue belongs to.
+	src *source
 	cfg *profile.Queue
 	// tickets are the tickets of the queue's own query, then the loaded
 	// page of each bucket that has a query of its own. from says where
@@ -277,6 +279,7 @@ func (q *queue) scrollSideways(n int) {
 // tableLayers draws a header, then one clickable layer per visible ticket
 // with a menu button at its right end.
 func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
+	src := q.src
 	s := m.styles
 	avail := a.w - 1 - linkWidth - moreWidth
 
@@ -301,11 +304,11 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 	header := make([]string, len(cols))
 	for i, c := range cols {
 		// An icon column is one cell wide and has no heading.
-		if m.icons(c.name) {
+		if m.icons(src, c.name) {
 			header[i] = fit("", c.width)
 			continue
 		}
-		header[i] = fit(m.label(c.name), c.width)
+		header[i] = fit(src.label(c.name), c.width)
 	}
 	gap := strings.Repeat(" ", columnGap)
 	lead := strings.Repeat(" ", 1+linkWidth)
@@ -318,7 +321,7 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 	x := a.x + 1 + linkWidth
 	for i := 0; i < len(cols)-1; i++ {
 		x += cols[i].width
-		if target, _ := q.edge(i); !m.icons(cols[target].name) {
+		if target, _ := q.edge(i); !m.icons(src, cols[target].name) {
 			handle := s.Faint.Render("│ ")
 			layers = append(layers, lipgloss.NewLayer(handle).ID(layerID(idEdge, i)).X(x).Y(a.y).Z(zButton))
 		}
@@ -352,7 +355,7 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 		t := q.tickets[index]
 		cells := make([]string, len(cols))
 		for i, c := range cols {
-			cells[i] = fit(m.cell(t, c.name), c.width)
+			cells[i] = fit(m.cell(src, t, c.name), c.width)
 		}
 		style := s.Row
 		if ln.odd {
@@ -429,10 +432,11 @@ func (q *queue) edge(i int) (target, sign int) {
 // many of the other columns from the left, which is how the table scrolls
 // sideways.
 func (q *queue) columns(m *Model, width, offset int) (cols []column, hidden int) {
+	src := q.src
 	var picked []column
 	first := true
 	for _, name := range m.shown(q) {
-		pinned := name == ticket.FieldTitle || m.icons(name)
+		pinned := name == ticket.FieldTitle || m.icons(src, name)
 		if !pinned && first {
 			pinned, first = true, false
 		}
@@ -442,7 +446,7 @@ func (q *queue) columns(m *Model, width, offset int) (cols []column, hidden int)
 		}
 		picked = append(picked, column{name: name})
 	}
-	widths := m.prefs.View(q.cfg.Name).Widths
+	widths := src.prefs.View(q.cfg.Name).Widths
 	for {
 		cols = append([]column(nil), picked...)
 		used := columnGap * (len(cols) - 1)
@@ -452,17 +456,17 @@ func (q *queue) columns(m *Model, width, offset int) (cols []column, hidden int)
 				flex = i
 				continue
 			}
-			if set, ok := widths[c.name]; ok && !m.icons(c.name) {
+			if set, ok := widths[c.name]; ok && !m.icons(src, c.name) {
 				cols[i].width = max(set, minColumnWidth)
 				used += cols[i].width
 				continue
 			}
 			w := lipgloss.Width(c.name)
-			if m.icons(c.name) {
+			if m.icons(src, c.name) {
 				w = 1
 			}
 			for _, t := range q.tickets {
-				w = max(w, lipgloss.Width(m.cell(t, c.name)))
+				w = max(w, lipgloss.Width(m.cell(src, t, c.name)))
 			}
 			cols[i].width = min(w, maxColumnWidth)
 			used += cols[i].width

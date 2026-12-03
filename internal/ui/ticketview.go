@@ -50,7 +50,9 @@ const (
 
 // ticketTab is one open ticket.
 type ticketTab struct {
-	t ticket.Ticket
+	// src is the source the ticket came from.
+	src *source
+	t   ticket.Ticket
 	// transitions are the moves open to the ticket, loaded with it.
 	transitions []ticket.Transition
 	loading     bool
@@ -160,6 +162,7 @@ func (tab *ticketTab) shows(name string) bool {
 // in place while the main column scrolls. In a narrow one the title, the
 // sidebar and the main column scroll as one column.
 func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
+	src := tab.src
 	s := m.styles
 	layers := []*lipgloss.Layer{}
 
@@ -182,9 +185,9 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	if tab.editable(ticket.FieldAssignee) {
 		button(idAssign, "assign"+editMark)
 	}
-	for _, i := range m.actionsFor(tab.t) {
-		if !tab.inSidebar(m, m.actions[i]) {
-			button(layerID(idAction, i), m.actions[i].Name)
+	for _, i := range m.actionsFor(src, tab.t) {
+		if !tab.inSidebar(m, src.actions[i]) {
+			button(layerID(idAction, i), src.actions[i].Name)
 		}
 	}
 	if tab.loading {
@@ -260,7 +263,7 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	}
 	// What can be clicked on the border of the comment box is drawn over it.
 	if box.on {
-		layers = append(layers, m.composerLayers(tab.t, box)...)
+		layers = append(layers, m.composerLayers(tab.src, tab.t, box)...)
 	}
 	tab.offset = column(c, lines, labels, tab.offset)
 	tab.mainArea = c
@@ -351,7 +354,8 @@ func pad(s string, w int) string {
 // labelFor renders the label of a field w cells wide, with the edit mark
 // when the field can be changed.
 func (tab *ticketTab) labelFor(m *Model, name string, w int) string {
-	label := m.label(name)
+	src := tab.src
+	label := src.label(name)
 	if tab.editable(name) {
 		label += editMark
 	}
@@ -363,7 +367,8 @@ func (tab *ticketTab) labelFor(m *Model, name string, w int) string {
 // more than titleRows lines is cut. When the title can be changed, a pencil
 // follows it, and the pencil is the one label.
 func (tab *ticketTab) titleLines(m *Model, w int) ([]string, []labelLine) {
-	if !slices.Contains(m.prof.Ticket.Main, ticket.FieldTitle) {
+	src := tab.src
+	if !slices.Contains(src.prof.Ticket.Main, ticket.FieldTitle) {
 		return nil, nil
 	}
 	mark := lipgloss.Width(renameMark)
@@ -397,6 +402,7 @@ func (tab *ticketTab) titleLines(m *Model, w int) ([]string, []labelLine) {
 // rule each, then the comments when the profile asks for them. The title
 // is drawn by titleLines.
 func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
+	src := tab.src
 	if tab.main != nil && tab.mainWidth == w && tab.mainLoading == tab.loading {
 		return tab.main, tab.mainLabels
 	}
@@ -419,12 +425,12 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 		out, files := s.markdownFiles(text, width)
 		added := 0
 		for _, f := range files {
-			if !m.canOpen(tab.t, f.id) || f.text == "" {
+			if !m.canOpen(src, tab.t, f.id) || f.text == "" {
 				continue
 			}
 			line := f.line + added
 			labels = append(labels, labelLine{file: f.id, line: at + line, x: x + f.x, text: s.Label.Render(f.text)})
-			pic := m.pictureOf(tab.t.ID, f.id)
+			pic := m.pictureOf(src, tab.t.ID, f.id)
 			if pic == nil || drawn[f.id] {
 				continue
 			}
@@ -443,12 +449,12 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 		}
 		return out
 	}
-	for _, name := range m.prof.Ticket.Main {
+	for _, name := range src.prof.Ticket.Main {
 		if name == ticket.FieldTitle || !tab.shows(name) {
 			continue
 		}
 		value := tab.t.Field(name).String()
-		label := m.label(name)
+		label := src.label(name)
 		empty := "none"
 		if name == ticket.FieldBody {
 			empty = "(no description)"
@@ -470,7 +476,7 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 	// them when it is last. Without comments in the profile it ends the
 	// column.
 	tab.mainBox = len(lines)
-	if m.prof.Ticket.Comments && len(tab.t.Comments) == 0 {
+	if src.prof.Ticket.Comments && len(tab.t.Comments) == 0 {
 		// A ticket opened from a queue carries no comments until its full
 		// load returns, so say so rather than claim there are none.
 		empty := "No comments yet."
@@ -481,8 +487,8 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 		tab.mainBox = len(lines)
 		lines = append(lines, s.Faint.Render(empty), "")
 	}
-	if m.prof.Ticket.Comments && len(tab.t.Comments) > 0 {
-		oldestFirst := m.prefs.CommentsOldestFirst
+	if src.prof.Ticket.Comments && len(tab.t.Comments) > 0 {
+		oldestFirst := src.prefs.CommentsOldestFirst
 		// The comments are drawn in order of age. Each keeps its place
 		// among the ticket's, which is how its copy control names it.
 		order := make([]int, len(tab.t.Comments))
@@ -567,12 +573,12 @@ func (tab *ticketTab) mainLines(m *Model, w int) ([]string, []labelLine) {
 // render it. It runs in the command that read the ticket, off the UI
 // goroutine. The width is the one a main column was last drawn at. A
 // ticket drawn at another width is rendered when it is drawn, as before.
-func (m *Model) prewarm(t ticket.Ticket) {
+func (m *Model) prewarm(src *source, t ticket.Ticket) {
 	w := int(m.drawnWidth.Load())
 	if w < 1 {
 		return
 	}
-	for _, name := range m.prof.Ticket.Main {
+	for _, name := range src.prof.Ticket.Main {
 		if name == ticket.FieldTitle {
 			continue
 		}
@@ -580,7 +586,7 @@ func (m *Model) prewarm(t ticket.Ticket) {
 			m.styles.markdownFiles(value, w)
 		}
 	}
-	if m.prof.Ticket.Comments {
+	if src.prof.Ticket.Comments {
 		for _, c := range t.Comments {
 			m.styles.markdownFiles(c.Body, w-4+markdownMargin)
 		}
@@ -639,8 +645,9 @@ func (tab *ticketTab) sidebarLines(m *Model, w int) ([]string, []labelLine) {
 // profile's, then the instance's that apply to the ticket and are not
 // already there.
 func (tab *ticketTab) sideFields(m *Model) []string {
-	names := m.prof.Ticket.Sidebar
-	for _, f := range m.fields {
+	src := tab.src
+	names := src.prof.Ticket.Sidebar
+	for _, f := range src.fields {
 		if f.Applies != nil && !f.Applies(tab.t) {
 			continue
 		}
@@ -661,7 +668,8 @@ const linksSection = "Links"
 // showsLinks reports whether the sidebar lists the tickets this one is
 // linked to: the profile asks for them and the ticket has some.
 func (tab *ticketTab) showsLinks(m *Model) bool {
-	return m.prof.Ticket.Links && len(tab.t.Links) > 0
+	src := tab.src
+	return src.prof.Ticket.Links && len(tab.t.Links) > 0
 }
 
 // relationOf is what a link says the other ticket is to this one, or a
@@ -733,11 +741,12 @@ func (tab *ticketTab) linkLines(m *Model, w int, lines []string, labels []labelL
 // sideValues is the value of a sidebar field as lines: one per item of a
 // list, so a list takes height and not width, or "none" when it is empty.
 func (tab *ticketTab) sideValues(m *Model, name string) []string {
+	src := tab.src
 	v := tab.t.Field(name)
 	if len(v.Items) > 0 {
 		return v.Items
 	}
-	if value := m.withIcon(name, v.String()); value != "" {
+	if value := m.withIcon(src, name, v.String()); value != "" {
 		return []string{value}
 	}
 	return []string{m.styles.Faint.Render("none")}
@@ -747,13 +756,14 @@ func (tab *ticketTab) sideValues(m *Model, name string) []string {
 // section to its lines, one under another, each followed by a blank line.
 // A name too long for the width wraps inside its button.
 func (tab *ticketTab) sideButtons(m *Model, section string, w int, lines []string, labels []labelLine) ([]string, []labelLine) {
+	src := tab.src
 	s := m.styles
 	inner := w - s.Button.GetHorizontalFrameSize()
 	if inner < 1 {
 		return lines, labels
 	}
-	for _, i := range m.actionsFor(tab.t) {
-		a := m.actions[i]
+	for _, i := range m.actionsFor(src, tab.t) {
+		a := src.actions[i]
 		if a.Section != section || !tab.inSidebar(m, a) {
 			continue
 		}
@@ -775,6 +785,7 @@ func (tab *ticketTab) sideButtons(m *Model, section string, w int, lines []strin
 // inSidebar reports whether an action's button is drawn in the sidebar: it
 // names a section that is shown for the ticket.
 func (tab *ticketTab) inSidebar(m *Model, a ext.Action) bool {
+	src := tab.src
 	if a.Section == "" {
 		return false
 	}
@@ -782,7 +793,7 @@ func (tab *ticketTab) inSidebar(m *Model, a ext.Action) bool {
 		return true
 	}
 	for i, st := range tab.sects {
-		if st.shown && i < len(m.sections) && m.sections[i].Title == a.Section {
+		if st.shown && i < len(src.sections) && src.sections[i].Title == a.Section {
 			return true
 		}
 	}
@@ -796,13 +807,14 @@ func (tab *ticketTab) inSidebar(m *Model, a ext.Action) bool {
 // sidebarMaxWidth. The status and title of a linked ticket do not count:
 // they are cut or wrapped to the width.
 func (tab *ticketTab) sideWidth(m *Model) int {
+	src := tab.src
 	need := 0
 	fits := func(n int) { need = max(need, n) }
 	for i, st := range tab.sects {
-		if !st.shown || i >= len(m.sections) {
+		if !st.shown || i >= len(src.sections) {
 			continue
 		}
-		fits(ruleIndent + 2 + lipgloss.Width(m.sections[i].Title))
+		fits(ruleIndent + 2 + lipgloss.Width(src.sections[i].Title))
 		for _, l := range st.lines {
 			if len(l.Actions) > 0 {
 				fits(lipgloss.Width(l.Text + editMark))
@@ -816,7 +828,7 @@ func (tab *ticketTab) sideWidth(m *Model) int {
 		if !tab.shows(name) {
 			continue
 		}
-		label := m.label(name)
+		label := src.label(name)
 		if tab.editable(name) {
 			label += editMark
 		}
@@ -825,8 +837,8 @@ func (tab *ticketTab) sideWidth(m *Model) int {
 			fits(longestWord(v))
 		}
 	}
-	for _, i := range m.actionsFor(tab.t) {
-		if a := m.actions[i]; tab.inSidebar(m, a) {
+	for _, i := range m.actionsFor(src, tab.t) {
+		if a := src.actions[i]; tab.inSidebar(m, a) {
 			fits(longestWord(a.Name) + m.styles.Button.GetHorizontalFrameSize())
 		}
 	}

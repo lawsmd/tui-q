@@ -190,8 +190,8 @@ func TestPictureThatCannotBeDrawnKeepsItsLine(t *testing.T) {
 	})
 	m.tabs[0].offset = 1000
 	send(t, m, odd{})
-	if tries != 1 || m.drawsPictures() {
-		t.Errorf("tries=%d drawsPictures=%v", tries, m.drawsPictures())
+	if tries != 1 || m.drawsPictures(m.sources[0]) {
+		t.Errorf("tries=%d drawsPictures=%v", tries, m.drawsPictures(m.sources[0]))
 	}
 }
 

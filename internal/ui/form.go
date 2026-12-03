@@ -47,13 +47,13 @@ func formable(spec ticket.FieldSpec) bool {
 
 // openForm shows a form with one field per spec, filled from current. done
 // is called with the values when the form is saved.
-func (m *Model) openForm(title string, specs []ticket.FieldSpec, current map[string]ticket.Value, done func(map[string]ticket.Value) tea.Cmd) tea.Cmd {
+func (m *Model) openForm(src *source, title string, specs []ticket.FieldSpec, current map[string]ticket.Value, done func(map[string]ticket.Value) tea.Cmd) tea.Cmd {
 	fm := &form{title: title, specs: specs, text: map[string]*string{}, list: map[string]*[]string{}, done: done}
 	var fields []huh.Field
 	for _, spec := range specs {
 		label := spec.Label
 		if label == "" {
-			label = m.label(spec.Name)
+			label = src.label(spec.Name)
 		}
 		names := make([]string, len(spec.Options))
 		for i, o := range spec.Options {

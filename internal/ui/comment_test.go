@@ -316,14 +316,14 @@ func TestCommentBoxIsUnderTheCommentsHeading(t *testing.T) {
 	}
 
 	// With the oldest comment first, the box follows the comments.
-	m.prefs.CommentsOldestFirst = true
+	m.sources[0].prefs.CommentsOldestFirst = true
 	m.tabs[0].main = nil
 	send(t, m, odd{})
 	lines = strings.Split(screen(m), "\n")
 	if box, comments := row(composerName), row("Comments ("); box <= comments+2 || box != b.rect.y-1 {
 		t.Fatalf("oldest first: box line on row %d, editor at %+v, comments heading on row %d", box, b.rect, comments)
 	}
-	m.prefs.CommentsOldestFirst = false
+	m.sources[0].prefs.CommentsOldestFirst = false
 	m.tabs[0].main = nil
 	send(t, m, odd{})
 
@@ -449,7 +449,7 @@ func TestCommentBoxGetsUnknownMessagesAndIsCoveredByPopups(t *testing.T) {
 	}
 
 	send(t, m, key('c'))
-	drain(t, m, m.askUser(m.tabs[0].t, 5, 5))
+	drain(t, m, m.askUser(m.sources[0], m.tabs[0].t, 5, 5))
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 30})
 	if m.form == nil || !b.covered {
 		t.Fatalf("form=%v covered=%v, want an open form and a covered box", m.form != nil, b.covered)
@@ -511,8 +511,8 @@ func TestLeavingTheTicketKeepsTheDraft(t *testing.T) {
 
 	// A box that was never typed in leaves nothing behind.
 	clickLayer(t, m, layerID(idQueueTab, 0))
-	if !b.closed || m.composer != nil || m.drafts.Get(id) != "" {
-		t.Fatalf("closed=%v composer=%v draft=%q", b.closed, m.composer, m.drafts.Get(id))
+	if !b.closed || m.composer != nil || m.sources[0].drafts.Get(id) != "" {
+		t.Fatalf("closed=%v composer=%v draft=%q", b.closed, m.composer, m.sources[0].drafts.Get(id))
 	}
 
 	clickLayer(t, m, layerID(idTicketTab, 0))
@@ -623,17 +623,17 @@ func TestSendingACommentKeepsThePeopleItMentions(t *testing.T) {
 	b.text = "over to [@Sam Sample](mention:u%3A2)"
 	send(t, m, editor.Changed{})
 
-	m.prov.(*fake.Provider).FailWrites = errors.New("the site said no")
+	m.sources[0].prov.(*fake.Provider).FailWrites = errors.New("the site said no")
 	clickLayer(t, m, idCommentSend)
-	if got := m.people.Match(""); len(got) != 0 {
+	if got := m.sources[0].people.Match(""); len(got) != 0 {
 		t.Fatalf("a failed send kept %+v", got)
 	}
 	m.ops.Dismiss()
-	m.prov.(*fake.Provider).FailWrites = nil
+	m.sources[0].prov.(*fake.Provider).FailWrites = nil
 
 	clickLayer(t, m, idCommentSend)
 	want := ticket.User{ID: "u:2", Name: "Sam Sample"}
-	if got := m.people.Match("sam"); len(got) != 1 || got[0] != want {
+	if got := m.sources[0].people.Match("sam"); len(got) != 1 || got[0] != want {
 		t.Fatalf("kept %+v, want %+v", got, want)
 	}
 	// The next box offers that person without a search.
@@ -658,16 +658,16 @@ func TestSendingAComment(t *testing.T) {
 	send(t, m, editor.Changed{})
 
 	// A send that fails keeps the box and the draft.
-	m.prov.(*fake.Provider).FailWrites = errors.New("the site said no")
+	m.sources[0].prov.(*fake.Provider).FailWrites = errors.New("the site said no")
 	clickLayer(t, m, idCommentSend)
-	if _, failed := m.ops.Failed(); !failed || b.closed || m.composer == nil || m.drafts.Get(id) != b.text {
-		t.Fatalf("after a failed send: failed=%v closed=%v composer=%v draft=%q", failed, b.closed, m.composer, m.drafts.Get(id))
+	if _, failed := m.ops.Failed(); !failed || b.closed || m.composer == nil || m.sources[0].drafts.Get(id) != b.text {
+		t.Fatalf("after a failed send: failed=%v closed=%v composer=%v draft=%q", failed, b.closed, m.composer, m.sources[0].drafts.Get(id))
 	}
 	if len(stored(t, m, id).Comments) != before {
 		t.Fatal("a failed send added a comment")
 	}
 	m.ops.Dismiss()
-	m.prov.(*fake.Provider).FailWrites = nil
+	m.sources[0].prov.(*fake.Provider).FailWrites = nil
 
 	// ctrl+s sends from inside the box.
 	send(t, m, key('c'))
@@ -679,10 +679,10 @@ func TestSendingAComment(t *testing.T) {
 	if c := comments[len(comments)-1]; c.Body != "Shipped in **1.2**" || c.Author != fake.People[0] {
 		t.Fatalf("the new comment = %+v", c)
 	}
-	if !b.closed || m.drafts.Get(id) != "" {
-		t.Fatalf("after sending: closed=%v draft=%q", b.closed, m.drafts.Get(id))
+	if !b.closed || m.sources[0].drafts.Get(id) != "" {
+		t.Fatalf("after sending: closed=%v draft=%q", b.closed, m.sources[0].drafts.Get(id))
 	}
-	if got := m.people.Match(""); len(got) != 0 {
+	if got := m.sources[0].people.Match(""); len(got) != 0 {
 		t.Fatalf("a comment that mentions nobody left %+v", got)
 	}
 	if got := len(m.tabs[0].t.Comments); got != before+1 || !strings.Contains(m.notice, "Commented on") {
@@ -732,7 +732,7 @@ func TestCommentBoxThatDoesNotOpen(t *testing.T) {
 func TestCommentBoxOpenedForATicketNoLongerShownIsClosed(t *testing.T) {
 	m, eds := newCommenting(t, 110, 30, Options{})
 	first := openBox(t, m, eds)
-	cmd := m.openComposer(m.tabs[0].t)
+	cmd := m.openComposer(m.sources[0], m.tabs[0].t)
 	m.settle()
 	if !first.closed {
 		t.Fatal("the box before it was left open")
@@ -749,7 +749,7 @@ func TestCommentBoxWithADraftOpensTall(t *testing.T) {
 	b := openBox(t, m, eds)
 	idle := b.rect.h
 	id := m.tabs[m.activeTab].t.ID
-	if err := m.drafts.Set(id, "left from before"); err != nil {
+	if err := m.sources[0].drafts.Set(id, "left from before"); err != nil {
 		t.Fatal(err)
 	}
 	m.closeComposer(false)
@@ -778,14 +778,14 @@ func TestOneTicketHasACommentBox(t *testing.T) {
 	b.text = "to finish later"
 	_, _ = m.Update(editor.Changed{})
 	m.Close()
-	if !b.closed || m.drafts.Get("DEMO-104") != b.text {
-		t.Fatalf("closed=%v draft=%q", b.closed, m.drafts.Get("DEMO-104"))
+	if !b.closed || m.sources[0].drafts.Get("DEMO-104") != b.text {
+		t.Fatalf("closed=%v draft=%q", b.closed, m.sources[0].drafts.Get("DEMO-104"))
 	}
 }
 
 func TestCommentKindIsPickedOnTheLine(t *testing.T) {
 	m, eds := newCommenting(t, 110, 30, Options{})
-	p := m.prov.(*fake.Provider)
+	p := m.sources[0].prov.(*fake.Provider)
 	b := openBox(t, m, eds)
 	id := m.tabs[0].t.ID
 	m.View()
@@ -795,20 +795,20 @@ func TestCommentKindIsPickedOnTheLine(t *testing.T) {
 
 	p.Kinds = []provider.CommentKind{{ID: provider.KindInternal, Name: "internal"}, {ID: provider.KindPublic, Name: "public"}}
 	send(t, m, odd{})
-	if got := m.commentKind(id); got != provider.KindInternal {
+	if got := m.commentKind(m.sources[0], id); got != provider.KindInternal {
 		t.Fatalf("a new comment is %q, want the first kind", got)
 	}
 
 	// A click on a kind picks it and leaves the keyboard in the box.
 	send(t, m, key('c'))
 	clickLayer(t, m, layerID(idCommentKind, 1))
-	if got := m.commentKind(id); got != provider.KindPublic || !m.composer.writing {
+	if got := m.commentKind(m.sources[0], id); got != provider.KindPublic || !m.composer.writing {
 		t.Fatalf("after a click on the second kind: kind=%q writing=%v", got, m.composer.writing)
 	}
 	// ctrl+k goes to the next kind and is not the editor's.
 	n := len(b.got)
 	send(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if got := m.commentKind(id); got != provider.KindInternal || len(b.got) != n {
+	if got := m.commentKind(m.sources[0], id); got != provider.KindInternal || len(b.got) != n {
 		t.Fatalf("after ctrl+k: kind=%q, the box got %d more messages", got, len(b.got)-n)
 	}
 
@@ -820,7 +820,7 @@ func TestCommentKindIsPickedOnTheLine(t *testing.T) {
 	if cs := stored(t, m, id).Comments; cs[len(cs)-1].Kind != "" || cs[len(cs)-1].Body != b.text {
 		t.Fatalf("a public comment was stored as %+v", cs[len(cs)-1])
 	}
-	if got := m.commentKind(id); got != provider.KindInternal {
+	if got := m.commentKind(m.sources[0], id); got != provider.KindInternal {
 		t.Fatalf("after sending, the next comment is %q", got)
 	}
 	b = eds.box(t)

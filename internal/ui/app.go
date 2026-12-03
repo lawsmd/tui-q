@@ -132,6 +132,7 @@ type bucketLoadedMsg struct {
 // ticketLoadedMsg carries one ticket loaded in full and the moves open to
 // it.
 type ticketLoadedMsg struct {
+	src *source
 	t   ticket.Ticket
 	trs []ticket.Transition
 }
@@ -139,8 +140,14 @@ type ticketLoadedMsg struct {
 // meMsg carries the user the credentials belong to, and labelsMsg the
 // platform's names for the profile's fields.
 type (
-	meMsg     struct{ me ticket.User }
-	labelsMsg struct{ labels map[string]string }
+	meMsg struct {
+		src *source
+		me  ticket.User
+	}
+	labelsMsg struct {
+		src    *source
+		labels map[string]string
+	}
 )
 
 // browserOpenedMsg reports that the browser was started.
@@ -148,25 +155,17 @@ type browserOpenedMsg struct{}
 
 // Model is the whole application state.
 type Model struct {
-	prof   *profile.Profile
-	prov   provider.Provider
-	styles Styles
+	// sources are the platforms the interface shows tickets from. Each
+	// queue and each open ticket belongs to one of them.
+	sources []*source
+	styles  Styles
 	// hover is the ID of the layer the mouse is over, or "" while that is
 	// not shown: see under. px, py is the cell the mouse was last reported
 	// at, and pointed whether it has been reported at all.
 	hover   string
 	px, py  int
 	pointed bool
-	// prefs are the settings changed from inside the interface.
-	prefs *prefs.Store
-	// actions are the instance's own actions on a ticket.
-	actions []ext.Action
-	// sections are the instance's own sections of the ticket sidebar.
-	sections []ext.Section
-	// fields are the instance's own fields of the ticket sidebar.
-	fields []ext.Fields
-
-	w, h int
+	w, h    int
 
 	queues      []*queue
 	activeQueue int
@@ -175,18 +174,14 @@ type Model struct {
 	activeTab int
 	// only is the ID of the one ticket the program was started to show, or
 	// empty. With it set no queue is loaded or drawn, and nothing leads
-	// away from the ticket.
-	only string
+	// away from the ticket. onlySrc is the source it belongs to.
+	only    string
+	onlySrc *source
 
 	ops      *ops.Runner
 	mouse    hit.Tracker
 	spin     spinner.Model
 	spinning bool
-
-	// me is the user the credentials belong to, once it is known.
-	me ticket.User
-	// labels are the platform's names for the profile's fields.
-	labels map[string]string
 
 	// menu is the open menu, form the open form, and drag the card being
 	// carried. All are nil most of the time.
@@ -207,33 +202,27 @@ type Model struct {
 	// link, and jumping says it has the keyboard.
 	jump    textinput.Model
 	jumping bool
-	// composer is the comment box of the ticket on screen, or nil. drafts
-	// holds the comments started and not sent, openEditor makes the box
-	// one is written in, and warm gets the editor ready ahead of the first
-	// box. noEditor is why the last box did not open, or empty: no other
-	// is opened until the user asks for one.
+	// composer is the comment box of the ticket on screen, or nil.
+	// openEditor makes the box one is written in, and warm gets the editor
+	// ready ahead of the first box. noEditor is why the last box did not
+	// open, or empty: no other is opened until the user asks for one.
 	composer *composer
 	// retired is closed once every comment box that left the screen has
 	// closed, or is nil when none has. Boxes close off the UI goroutine.
-	retired chan struct{}
-	// kinds holds, per ticket, the kind of comment picked for it where
-	// that is not the first the provider lists.
-	kinds    map[string]string
-	noEditor string
-	drafts   *drafts.Store
-	// people holds the people mentioned in comments sent before.
-	people     *people.Store
+	retired    chan struct{}
+	noEditor   string
 	openEditor func(editor.Config) (editor.Box, error)
 	warm       func()
-	// files keeps the attachments read from tickets, and openFile hands
-	// one of them to the program for its type.
-	files    *attach.Store
+	// openFile hands an attachment read from a ticket to the program for
+	// its type.
 	openFile func(path string) error
 	// pics are the pictures of the ticket on screen that are drawn in its
-	// view, by attachment ID, and picsOf is that ticket. openPicture makes
-	// a picture ready to draw, and noPictures is why none can be, or empty.
+	// view, by attachment ID, and picsOf is that ticket, of the source
+	// picsSrc. openPicture makes a picture ready to draw, and noPictures
+	// is why none can be, or empty.
 	pics        map[string]*picture
 	picsOf      string
+	picsSrc     *source
 	openPicture func(path, background string) (editor.Picture, error)
 	noPictures  string
 	// undo puts the screen back when the running write fails.
@@ -321,16 +310,19 @@ func New(prof *profile.Profile, prov provider.Provider, opts Options) *Model {
 	if opts.Files == nil {
 		opts.Files = attach.Open("")
 	}
+	src := &source{
+		prof:     prof,
+		prov:     prov,
+		prefs:    opts.Prefs,
+		drafts:   opts.Drafts,
+		people:   opts.People,
+		files:    opts.Files,
+		actions:  opts.Actions,
+		sections: opts.Sections,
+		fields:   opts.Fields,
+	}
 	m := &Model{
-		people:      opts.People,
-		prof:        prof,
-		prov:        prov,
-		prefs:       opts.Prefs,
-		actions:     opts.Actions,
-		sections:    opts.Sections,
-		fields:      opts.Fields,
-		drafts:      opts.Drafts,
-		files:       opts.Files,
+		sources:     []*source{src},
 		openFile:    browser.OpenFile,
 		openEditor:  opts.OpenEditor,
 		openPicture: opts.OpenPicture,
@@ -339,48 +331,60 @@ func New(prof *profile.Profile, prov provider.Provider, opts Options) *Model {
 		styles:      DefaultStyles(),
 		activeTab:   -1,
 		only:        opts.Ticket,
+		onlySrc:     src,
 		ops:         ops.New(),
 		spin:        spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 	}
 	m.jump = newJump(m.styles)
-	_, recent := prov.(provider.RecentReader)
-	for i := range prof.Queues {
+	m.addQueues(src)
+	return m
+}
+
+// addQueues gives the model the queues of a source's profile.
+func (m *Model) addQueues(src *source) {
+	queue := func(i int) *queue {
+		return &queue{src: src, cfg: &src.prof.Queues[i], loads: map[int]bool{}, newest: map[int]int{}}
+	}
+	before := len(m.queues)
+	_, recent := src.prov.(provider.RecentReader)
+	for i := range src.prof.Queues {
 		// A platform that cannot read history has no recent queue.
-		if prof.Queues[i].Recent && !recent {
+		if src.prof.Queues[i].Recent && !recent {
 			continue
 		}
-		m.queues = append(m.queues, &queue{cfg: &prof.Queues[i], loads: map[int]bool{}, newest: map[int]int{}})
+		m.queues = append(m.queues, queue(i))
 	}
-	if len(m.queues) == 0 {
+	if len(m.queues) == before {
 		// Every queue is a recent one: show the first, which says why it
 		// cannot load.
-		m.queues = append(m.queues, &queue{cfg: &prof.Queues[0], loads: map[int]bool{}, newest: map[int]int{}})
+		m.queues = append(m.queues, queue(0))
 	}
-	return m
 }
 
 // Init loads every queue, the user's own account, and the platform's
 // names for the profile's fields. Started on one ticket, it loads that
 // ticket in place of the queues.
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{
-		m.start("Loading the account", ops.Background, func(ctx context.Context) (tea.Msg, error) {
-			me, err := m.prov.Me(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("account: %w", err)
-			}
-			return meMsg{me: me}, nil
-		}),
-		m.start("Loading field names", ops.Background, func(ctx context.Context) (tea.Msg, error) {
-			labels, err := m.prov.FieldLabels(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("field names: %w", err)
-			}
-			return labelsMsg{labels: labels}, nil
-		}),
+	var cmds []tea.Cmd
+	for _, src := range m.sources {
+		cmds = append(cmds,
+			m.start("Loading the account", ops.Background, func(ctx context.Context) (tea.Msg, error) {
+				me, err := src.prov.Me(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("account: %w", err)
+				}
+				return meMsg{src: src, me: me}, nil
+			}),
+			m.start("Loading field names", ops.Background, func(ctx context.Context) (tea.Msg, error) {
+				labels, err := src.prov.FieldLabels(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("field names: %w", err)
+				}
+				return labelsMsg{src: src, labels: labels}, nil
+			}))
 	}
 	if m.only != "" {
-		return tea.Batch(append(cmds, m.loadByID(m.only))...)
+		return tea.Batch(append(cmds, m.loadByID(m.onlySrc, m.only))...)
 	}
 	return tea.Batch(append(cmds, m.reloadQueues())...)
 }
@@ -394,16 +398,15 @@ func (m *Model) reloadQueues() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// label is the heading for a field: the profile's label when it gives
-// one, then the platform's name for the field, then the field name.
-func (m *Model) label(name string) string {
-	if f, ok := m.prof.Fields[name]; ok && f.Label != "" {
-		return f.Label
+// reloadQueuesOf loads the queues of one source again.
+func (m *Model) reloadQueuesOf(src *source) tea.Cmd {
+	var cmds []tea.Cmd
+	for i, q := range m.queues {
+		if q.src == src {
+			cmds = append(cmds, m.loadQueue(i))
+		}
 	}
-	if l := m.labels[name]; l != "" {
-		return l
-	}
-	return m.prof.Label(name)
+	return tea.Batch(cmds...)
 }
 
 // start runs a provider call through the operation runner and keeps the
@@ -427,13 +430,14 @@ func (m *Model) spinWith(cmd tea.Cmd) tea.Cmd {
 // each bucket that has a query of its own.
 func (m *Model) loadQueue(i int) tea.Cmd {
 	q := m.queues[i]
+	src := q.src
 	q.loading = true
 	var cmds []tea.Cmd
 	if !q.cfg.OwnQueries() {
 		cfg := q.cfg
 		seq := q.reading(fromQueue)
 		cmds = append(cmds, m.start("Loading "+q.cfg.Name, ops.Background, func(ctx context.Context) (tea.Msg, error) {
-			tickets, err := arrange.Own(ctx, m.prov, cfg)
+			tickets, err := arrange.Own(ctx, src.prov, cfg)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", q.cfg.Name, err)
 			}
@@ -454,6 +458,7 @@ func (m *Model) loadQueue(i int) tea.Cmd {
 // a change to the tickets, is answered with the first page.
 func (m *Model) loadBucket(i, j, page int) tea.Cmd {
 	q := m.queues[i]
+	src := q.src
 	b := q.cfg.Buckets[j]
 	st := q.page(j)
 	if page < 0 || page >= len(st.cursors) {
@@ -467,10 +472,10 @@ func (m *Model) loadBucket(i, j, page int) tea.Cmd {
 	}
 	seq := q.reading(j)
 	cmd := m.start(label, ops.Background, func(ctx context.Context) (tea.Msg, error) {
-		result, err := m.prov.SearchPage(ctx, b.Query, cursor, b.PageSize)
+		result, err := src.prov.SearchPage(ctx, b.Query, cursor, b.PageSize)
 		if page > 0 && (err != nil || len(result.Tickets) == 0) {
 			page = 0
-			result, err = m.prov.SearchPage(ctx, b.Query, "", b.PageSize)
+			result, err = src.prov.SearchPage(ctx, b.Query, "", b.PageSize)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", b.Name, err)
@@ -502,26 +507,26 @@ func (m *Model) turnPage(j, by int) tea.Cmd {
 
 // openTicket shows a ticket in a tab, adding the tab when the ticket is not
 // already open, and loads the full ticket.
-func (m *Model) openTicket(t ticket.Ticket) tea.Cmd {
-	m.warmEditor()
+func (m *Model) openTicket(src *source, t ticket.Ticket) tea.Cmd {
+	m.warmEditor(src)
 	for i, tab := range m.tabs {
-		if tab.t.ID == t.ID {
+		if tab.is(src, t.ID) {
 			m.activeTab = i
 			return nil
 		}
 	}
-	m.tabs = append(m.tabs, &ticketTab{t: t, loading: true})
+	m.tabs = append(m.tabs, &ticketTab{src: src, t: t, loading: true})
 	m.activeTab = len(m.tabs) - 1
-	return m.loadTicket(t.ID, t.Key)
+	return m.loadTicket(src, t.ID, t.Key)
 }
 
-func (m *Model) loadTicket(id, key string) tea.Cmd {
+func (m *Model) loadTicket(src *source, id, key string) tea.Cmd {
 	return m.start("Loading "+key, ops.Wait, func(ctx context.Context) (tea.Msg, error) {
-		t, trs, err := m.read(ctx, id)
+		t, trs, err := m.read(src, ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
-		return ticketLoadedMsg{t: t, trs: trs}, nil
+		return ticketLoadedMsg{src: src, t: t, trs: trs}, nil
 	})
 }
 
@@ -529,22 +534,22 @@ func (m *Model) loadTicket(id, key string) tea.Cmd {
 // Markdown for the frame that will show it. It runs inside a command. A
 // platform that reads the two together does so (provider.Loader). On any
 // other, the moves are read after the ticket.
-func (m *Model) read(ctx context.Context, id string) (ticket.Ticket, []ticket.Transition, error) {
+func (m *Model) read(src *source, ctx context.Context, id string) (ticket.Ticket, []ticket.Transition, error) {
 	var (
 		t   ticket.Ticket
 		trs []ticket.Transition
 		err error
 	)
-	if l, ok := m.prov.(provider.Loader); ok {
+	if l, ok := src.prov.(provider.Loader); ok {
 		t, trs, err = l.Load(ctx, id)
-	} else if t, err = m.prov.Get(ctx, id); err == nil {
+	} else if t, err = src.prov.Get(ctx, id); err == nil {
 		// A ticket with no moves open is still worth showing.
-		trs, _ = m.prov.Transitions(ctx, t.ID)
+		trs, _ = src.prov.Transitions(ctx, t.ID)
 	}
 	if err != nil {
 		return ticket.Ticket{}, nil, err
 	}
-	m.prewarm(t)
+	m.prewarm(src, t)
 	return t, trs, nil
 }
 
@@ -590,22 +595,22 @@ func (m *Model) openURL(t ticket.Ticket) tea.Cmd {
 // provider reads attachments, and this one is a picture. Any other kind of
 // file is left to the platform's own page, since opening it here would
 // hand a file from a ticket to whatever program its type starts.
-func (m *Model) canOpen(t ticket.Ticket, id string) bool {
+func (m *Model) canOpen(src *source, t ticket.Ticket, id string) bool {
 	a, ok := t.Attachment(id)
-	_, reads := m.prov.(provider.AttachmentReader)
+	_, reads := src.prov.(provider.AttachmentReader)
 	return ok && reads && a.Image()
 }
 
 // openAttachment shows a picture attached to a ticket in the program the
 // machine opens pictures with. The file is read from the platform the
 // first time and from the store after that.
-func (m *Model) openAttachment(t ticket.Ticket, id string) tea.Cmd {
-	if !m.canOpen(t, id) {
+func (m *Model) openAttachment(src *source, t ticket.Ticket, id string) tea.Cmd {
+	if !m.canOpen(src, t, id) {
 		return nil
 	}
 	a, _ := t.Attachment(id)
 	return m.start("Opening "+a.Name, ops.Wait, func(ctx context.Context) (tea.Msg, error) {
-		path, err := m.attachmentFile(ctx, a)
+		path, err := m.attachmentFile(src, ctx, a)
 		if err != nil {
 			return nil, err
 		}
@@ -729,33 +734,34 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		q.loadedAt = time.Now()
 
 	case ticketLoadedMsg:
+		src := msg.src
 		for _, tab := range m.tabs {
-			if tab.t.ID == msg.t.ID {
+			if tab.is(src, msg.t.ID) {
 				tab.set(msg.t)
 				tab.transitions = msg.trs
 				tab.loading = false
 			}
 		}
-		return m, m.readSections(msg.t)
+		return m, m.readSections(src, msg.t)
 
 	case sectionReadMsg:
 		m.sectionRead(msg)
 
 	case meMsg:
-		m.me = msg.me
+		msg.src.me = msg.me
 
 	case labelsMsg:
-		m.labels = msg.labels
+		msg.src.labels = msg.labels
 		for _, tab := range m.tabs {
 			tab.main = nil
 		}
 
 	case jumpedMsg:
 		m.showLoaded(msg)
-		return m, m.readSections(msg.t)
+		return m, m.readSections(msg.src, msg.t)
 
 	case transitionsMsg:
-		m.moveMenu(msg.t, msg.trs, msg.x, msg.y)
+		m.moveMenu(msg.src, msg.t, msg.trs, msg.x, msg.y)
 
 	case usersMsg:
 		m.userMenu(msg)
@@ -767,24 +773,26 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pickFound(msg)
 
 	case needFieldsMsg:
-		return m, m.askFields(msg.t, msg.tr)
+		return m, m.askFields(msg.src, msg.t, msg.tr)
 
 	case changedMsg:
+		src := msg.src
 		if msg.t.ID != "" {
-			m.replaceTicket(msg.t)
+			m.replaceTicket(src, msg.t)
 			for _, tab := range m.tabs {
-				if tab.t.ID == msg.t.ID {
+				if tab.is(src, msg.t.ID) {
 					tab.transitions = msg.trs
 				}
 			}
 		}
 		m.notice = msg.note
-		sections := m.readSections(msg.t)
+		sections := m.readSections(src, msg.t)
 		if m.only != "" {
 			return m, sections
 		}
-		// The change may have moved the ticket into or out of any queue.
-		return m, tea.Batch(sections, m.reloadQueues())
+		// The change may have moved the ticket into or out of any queue of
+		// its source.
+		return m, tea.Batch(sections, m.reloadQueuesOf(src))
 
 	case tea.KeyPressMsg:
 		if m.blocked() {
@@ -976,11 +984,11 @@ func (m *Model) refresh() tea.Cmd {
 	if m.activeTab >= 0 {
 		tab := m.tabs[m.activeTab]
 		tab.loading = true
-		return m.loadTicket(tab.t.ID, tab.t.Key)
+		return m.loadTicket(tab.src, tab.t.ID, tab.t.Key)
 	}
 	if m.only != "" {
 		// The one ticket has not loaded yet: try it again.
-		return m.loadByID(m.only)
+		return m.loadByID(m.onlySrc, m.only)
 	}
 	return m.loadQueue(m.activeQueue)
 }
@@ -1074,7 +1082,7 @@ func (m *Model) menuFor(ev hit.Event) {
 	case idRow, idCard, idMore:
 		if n >= 0 && n < len(q.tickets) {
 			m.notice = ""
-			m.openMenu(q.tickets[n], ev.X, ev.Y)
+			m.openMenu(q.src, q.tickets[n], ev.X, ev.Y)
 		}
 	}
 }
@@ -1096,7 +1104,7 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 	case idRow, idCard:
 		q := m.queues[m.activeQueue]
 		if n >= 0 && n < len(q.tickets) {
-			return m.openTicket(q.tickets[n])
+			return m.openTicket(q.src, q.tickets[n])
 		}
 	case idMore:
 		m.menuFor(ev)
@@ -1140,11 +1148,12 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 	case idFile:
 		if m.activeTab >= 0 {
 			if tab := m.tabs[m.activeTab]; n >= 0 && n < len(tab.files) {
-				return m.openAttachment(tab.t, tab.files[n])
+				return m.openAttachment(tab.src, tab.t, tab.files[n])
 			}
 		}
 	case idCommentOrder:
-		err := m.prefs.SetCommentsOldestFirst(!m.prefs.CommentsOldestFirst)
+		src := m.shownSource()
+		err := src.prefs.SetCommentsOldestFirst(!src.prefs.CommentsOldestFirst)
 		for _, tab := range m.tabs {
 			tab.main = nil
 		}
@@ -1164,8 +1173,8 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 		// A linked ticket opens as a ticket of a queue does: in a tab of
 		// its own, or in the tab it already has.
 		if m.activeTab >= 0 {
-			if links := m.tabs[m.activeTab].t.Links; n >= 0 && n < len(links) {
-				return m.openTicket(links[n].Ticket())
+			if tab := m.tabs[m.activeTab]; n >= 0 && n < len(tab.t.Links) {
+				return m.openTicket(tab.src, tab.t.Links[n].Ticket())
 			}
 		}
 	case idMove, idAssign, idField, idAction:
@@ -1173,15 +1182,16 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 			return nil
 		}
 		tab := m.tabs[m.activeTab]
+		src := tab.src
 		switch {
 		case kind == idAction:
-			if n >= 0 && n < len(m.actions) {
-				return m.runAction(m.actions[n], tab.t)
+			if n >= 0 && n < len(src.actions) {
+				return m.runAction(src, src.actions[n], tab.t)
 			}
 		case kind == idMove:
-			m.moveMenu(tab.t, tab.transitions, ev.X, ev.Y)
+			m.moveMenu(src, tab.t, tab.transitions, ev.X, ev.Y)
 		case kind == idAssign:
-			m.assignMenu(tab.t, ev.X, ev.Y)
+			m.assignMenu(src, tab.t, ev.X, ev.Y)
 		case n >= 0 && n < len(tab.fields):
 			return m.editField(tab, tab.fields[n], ev.X, ev.Y)
 		}

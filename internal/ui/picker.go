@@ -45,6 +45,8 @@ var pickDelay = 150 * time.Millisecond
 // the likeliest ones before anything is typed. A ticket picked is written
 // to the field at once.
 type picker struct {
+	// src is the source of the ticket t.
+	src   *source
 	t     ticket.Ticket
 	field string
 	// one says the box picks one ticket, and edits no list of tags.
@@ -93,7 +95,7 @@ func (m *Model) openPicker(tab *ticketTab, name string) tea.Cmd {
 	in := textinput.New()
 	in.Prompt = ""
 	in.Placeholder = "search tags"
-	if _, ok := m.prov.(provider.Suggester); !ok {
+	if _, ok := tab.src.prov.(provider.Suggester); !ok {
 		in.Placeholder = "type a tag"
 	}
 	if one {
@@ -105,6 +107,7 @@ func (m *Model) openPicker(tab *ticketTab, name string) tea.Cmd {
 	in.SetStyles(st)
 	current := tab.t.Field(name).Items
 	m.picker = &picker{
+		src:   tab.src,
 		t:     tab.t,
 		field: name,
 		start: slices.Clone(current),
@@ -204,7 +207,7 @@ func (m *Model) pickChoose(n int) tea.Cmd {
 		if p.t.Field(p.field).ID == t.ID {
 			return nil
 		}
-		return m.setField(p.t, p.field, ticket.Value{Text: t.Key, ID: t.ID}, nil)
+		return m.setField(p.src, p.t, p.field, ticket.Value{Text: t.Key, ID: t.ID}, nil)
 	}
 	tag := choices[n]
 	if n == len(choices)-1 && tag == newTag(p.text()) {
@@ -224,7 +227,7 @@ func (p *picker) clearable() bool {
 func (m *Model) pickClear() tea.Cmd {
 	p := m.picker
 	m.picker = nil
-	return m.setField(p.t, p.field, ticket.Value{}, nil)
+	return m.setField(p.src, p.t, p.field, ticket.Value{}, nil)
 }
 
 // pickRemove takes the tag at n off the list.
@@ -242,7 +245,7 @@ func (m *Model) pickSave() tea.Cmd {
 	if !p.changed() {
 		return nil
 	}
-	return m.setField(p.t, p.field, ticket.Value{Items: slices.Clone(p.items)}, nil)
+	return m.setField(p.src, p.t, p.field, ticket.Value{Items: slices.Clone(p.items)}, nil)
 }
 
 // pickKey handles a key while the tag box is open. Enter adds the result
@@ -317,7 +320,7 @@ func (m *Model) pickSearch(msg pickSearchMsg) tea.Cmd {
 	if p.one {
 		return m.pickFind(query)
 	}
-	sg, ok := m.prov.(provider.Suggester)
+	sg, ok := p.src.prov.(provider.Suggester)
 	if query == "" || !ok {
 		p.query, p.found = query, nil
 		return nil
@@ -336,14 +339,14 @@ func (m *Model) pickSearch(msg pickSearchMsg) tea.Cmd {
 // match query.
 func (m *Model) pickFind(query string) tea.Cmd {
 	p := m.picker
-	finder, ok := m.prov.(provider.Finder)
+	finder, ok := p.src.prov.(provider.Finder)
 	if !ok {
 		p.query, p.tickets, p.searched = query, nil, true
 		return nil
 	}
 	label := "Searching for " + query
 	if query == "" {
-		label = "Finding tickets for " + m.label(p.field)
+		label = "Finding tickets for " + p.src.label(p.field)
 	}
 	t, field, seq := p.t, p.field, p.seq
 	return m.start(label, ops.Background, func(ctx context.Context) (tea.Msg, error) {
@@ -532,7 +535,7 @@ func (m *Model) pickerLayers() []*lipgloss.Layer {
 		}
 		spots = kept
 	}
-	boxRows := titledBox(s.MenuTitle.Render(m.label(p.field)+" on "+p.t.Key), lines, w, s.MenuBorder)
+	boxRows := titledBox(s.MenuTitle.Render(p.src.label(p.field)+" on "+p.t.Key), lines, w, s.MenuBorder)
 	x := clamp(p.at.x-2, 0, m.w-w)
 	y := p.at.y + 1
 	if bottom := m.floor(); y+len(boxRows) > bottom {

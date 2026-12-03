@@ -52,7 +52,7 @@ func testActions(ran *[]ext.Run) []ext.Action {
 func TestActionAsksThenRunsFromTheTicketView(t *testing.T) {
 	m := newModel(t, 110, 30)
 	var ran []ext.Run
-	m.actions = testActions(&ran)
+	m.sources[0].actions = testActions(&ran)
 	key := m.queues[0].tickets[0].Key
 	clickLayer(t, m, layerID(idRow, 0))
 
@@ -102,7 +102,7 @@ func TestActionAsksThenRunsFromTheTicketView(t *testing.T) {
 func TestActionCancelledInTheFormDoesNotRun(t *testing.T) {
 	m := newModel(t, 110, 30)
 	var ran []ext.Run
-	m.actions = testActions(&ran)
+	m.sources[0].actions = testActions(&ran)
 
 	clickLayer(t, m, layerID(idMore, 0))
 	for _, it := range m.menu.items {
@@ -124,13 +124,13 @@ func TestStatusBarShowsTheStepOfARunningAction(t *testing.T) {
 	m := newModel(t, 110, 30)
 	step := make(chan struct{})
 	finish := make(chan struct{})
-	m.actions = []ext.Action{{Name: "copy", Run: func(_ context.Context, r ext.Run) (string, error) {
+	m.sources[0].actions = []ext.Action{{Name: "copy", Run: func(_ context.Context, r ext.Run) (string, error) {
 		r.Progress("file 2 of 3")
 		close(step)
 		<-finish
 		return "", nil
 	}}}
-	cmd := m.runAction(m.actions[0], m.queues[0].tickets[0])
+	cmd := m.runAction(m.sources[0], m.sources[0].actions[0], m.queues[0].tickets[0])
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -157,7 +157,7 @@ func TestActionButtonSitsUnderItsSidebarSection(t *testing.T) {
 		run := func(name string) func(context.Context, ext.Run) (string, error) {
 			return func(context.Context, ext.Run) (string, error) { ran = append(ran, name); return "", nil }
 		}
-		m.actions = []ext.Action{
+		m.sources[0].actions = []ext.Action{
 			{Name: "close and hand back", Section: ext.DetailsSection, Run: run("details")},
 			{Name: "elsewhere", Section: "no such section", Run: run("row")},
 		}
@@ -192,12 +192,12 @@ func TestActionButtonSitsUnderItsSidebarSection(t *testing.T) {
 // other in the same place.
 func TestActionPairFlipsOnTheSignedInUser(t *testing.T) {
 	m := newModel(t, 110, 40)
-	if m.me.ID == "" {
+	if m.sources[0].me.ID == "" {
 		t.Fatal("the account was not read")
 	}
 	mine := func(t ticket.Ticket, me ticket.User) bool { return me.Name != "" && t.Assignee == me.Name }
 	var runs []ext.Run
-	m.actions = []ext.Action{
+	m.sources[0].actions = []ext.Action{
 		{
 			Name: "take it", Section: ext.DetailsSection,
 			Applies: func(t ticket.Ticket, me ticket.User) bool { return !mine(t, me) },
@@ -216,7 +216,7 @@ func TestActionPairFlipsOnTheSignedInUser(t *testing.T) {
 		},
 	}
 	key := m.queues[0].tickets[0].Key
-	if err := m.prov.Assign(context.Background(), m.queues[0].tickets[0].ID, ""); err != nil {
+	if err := m.sources[0].prov.Assign(context.Background(), m.queues[0].tickets[0].ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	clickLayer(t, m, layerID(idRow, 0))
@@ -228,10 +228,10 @@ func TestActionPairFlipsOnTheSignedInUser(t *testing.T) {
 	}
 	x, y := take.GetX(), take.GetY()
 	clickLayer(t, m, layerID(idAction, 0))
-	if len(runs) != 1 || runs[0].Me != m.me {
-		t.Fatalf("runs = %+v, want one with the user %+v", runs, m.me)
+	if len(runs) != 1 || runs[0].Me != m.sources[0].me {
+		t.Fatalf("runs = %+v, want one with the user %+v", runs, m.sources[0].me)
 	}
-	if got := stored(t, m, key).Assignee; got != m.me.Name {
+	if got := stored(t, m, key).Assignee; got != m.sources[0].me.Name {
 		t.Fatalf("assignee = %q", got)
 	}
 	m.View()
@@ -305,7 +305,7 @@ func TestActionFormShowsItsDraftWrapped(t *testing.T) {
 	m := newModel(t, 110, 40)
 	draft := "Closing: the export finished on the second try and the reporter confirmed the file opens. No defect; the first failure was a timeout during the nightly backup window."
 	var got string
-	m.actions = []ext.Action{{
+	m.sources[0].actions = []ext.Action{{
 		Name: "done",
 		Fields: func(ticket.Ticket) []ticket.FieldSpec {
 			return []ticket.FieldSpec{{Name: "resolution", Label: "Resolution", Kind: ticket.KindText, Required: true}}
@@ -318,7 +318,7 @@ func TestActionFormShowsItsDraftWrapped(t *testing.T) {
 			return "", nil
 		},
 	}}
-	drain(t, m, m.runAction(m.actions[0], m.queues[0].tickets[0]))
+	drain(t, m, m.runAction(m.sources[0], m.sources[0].actions[0], m.queues[0].tickets[0]))
 	m.View()
 	f := m.form.lines[0]
 	if len(f.rows) < 3 {
