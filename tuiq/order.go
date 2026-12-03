@@ -29,13 +29,24 @@ This list gives order only. Read ticket details and make changes through your ow
 access to the ticketing platform, not through tq.
 `
 
+// orderLocalNotice is the notice when every ticket listed is a local one.
+const orderLocalNotice = `Queues are listed in priority order, then buckets, then tickets. Number 1 is next.
+This list gives order only.
+` + localNotice
+
+// localNotice tells an agent what a local ticket is. It follows the notice
+// of a list that names one.
+const localNotice = `A ticket named project/KEY is a local ticket: a file, or an entry in a file, in the
+.tq folder of that project. Read and change it there. "tq guide" prints the format.
+`
+
 // order prints the tickets of each queue in the order the interface shows
-// them: the queues of the profile from the top, the buckets or lanes of
+// them: the queues of each source from the top, the buckets or lanes of
 // each, and the tickets of each in the order the platform returned them.
 // A ticket is printed as its key, status and title and nothing more. It
 // reads only. It is run as "tq order" by an agent that needs to know what
 // to work on next.
-func order(w io.Writer, prof *profile.Profile, prov provider.Provider, args []string) error {
+func order(w io.Writer, sources []from, args []string) error {
 	flags := flag.NewFlagSet("tq order", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
@@ -54,41 +65,68 @@ func order(w io.Writer, prof *profile.Profile, prov provider.Provider, args []st
 
 	// A queue named on the command line is printed even when the profile
 	// keeps it out of the order.
-	var queues []*profile.Queue
-	var names []string
-	for i := range prof.Queues {
-		q := &prof.Queues[i]
-		names = append(names, q.Name)
-		if *name == "" && q.InOrder() || *name != "" && strings.EqualFold(q.Name, *name) {
-			queues = append(queues, q)
+	var queues []orderQueue
+	var names, titles []string
+	platform, files := false, false
+	for _, src := range sources {
+		titles = append(titles, src.title)
+		platform, files = platform || !src.local, files || src.local
+		for i := range src.Profile.Queues {
+			q := &src.Profile.Queues[i]
+			names = append(names, q.Name)
+			if *name == "" && q.InOrder() || *name != "" && strings.EqualFold(q.Name, *name) {
+				queues = append(queues, orderQueue{Queue: q, src: src, name: q.Name})
+			}
 		}
 	}
 	if *name != "" && len(queues) == 0 {
 		return fmt.Errorf("no queue named %q; the queues are %s", *name, strings.Join(names, ", "))
 	}
+	// A name two sources share is told apart as it is on the tabs of the
+	// interface: the later one carries the name of its source.
+	for i := range queues {
+		for _, before := range queues[:i] {
+			if before.src.Name != queues[i].src.Name && strings.EqualFold(before.Queue.Name, queues[i].Queue.Name) && queues[i].src.Name != "" {
+				queues[i].name = queues[i].Queue.Name + ", " + queues[i].src.Name
+				break
+			}
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	site := prof.Provider.Kind
-	if prof.Provider.BaseURL != "" {
-		site += ", " + prof.Provider.BaseURL
+	fmt.Fprintf(w, "Working order from tq (%s)\n", strings.Join(titles, "; "))
+	switch {
+	case !files:
+		fmt.Fprint(w, orderNotice)
+	case !platform:
+		fmt.Fprint(w, orderLocalNotice)
+	default:
+		fmt.Fprint(w, orderNotice, localNotice)
 	}
-	fmt.Fprintf(w, "Working order from tq (%s)\n%s", site, orderNotice)
 
 	var failed error
 	for n, q := range queues {
-		sections, err := orderSections(ctx, prov, q, *limit)
+		sections, err := orderSections(ctx, q.src.Provider, q.Queue, *limit)
 		if err != nil {
-			fmt.Fprintf(w, "\nQueue %d: %s (%s)\n  could not be read: %v\n", n+1, q.Name, q.Layout, err)
+			fmt.Fprintf(w, "\nQueue %d: %s (%s)\n  could not be read: %v\n", n+1, q.name, q.Layout, err)
 			if failed == nil {
-				failed = fmt.Errorf("queue %q: %w", q.Name, err)
+				failed = fmt.Errorf("queue %q: %w", q.name, err)
 			}
 			continue
 		}
 		printQueue(w, n+1, q, sections)
 	}
 	return failed
+}
+
+// orderQueue is a queue to print, with the source it is of and the name it
+// is printed under.
+type orderQueue struct {
+	*profile.Queue
+	src  from
+	name string
 }
 
 // orderSection is one bucket or lane as "tq order" prints it. A table
@@ -173,11 +211,11 @@ func orderSections(ctx context.Context, prov provider.Provider, q *profile.Queue
 
 // printQueue prints one queue. The tickets are numbered from 1 through all
 // of its sections.
-func printQueue(w io.Writer, n int, q *profile.Queue, sections []orderSection) {
+func printQueue(w io.Writer, n int, q orderQueue, sections []orderSection) {
 	keyW, statusW, count := 0, 0, 0
 	for _, s := range sections {
 		for _, t := range s.tickets {
-			keyW, statusW = max(keyW, len(t.Key)), max(statusW, len(t.Status)+2)
+			keyW, statusW = max(keyW, len(q.src.ref(t))), max(statusW, len(t.Status)+2)
 			count++
 		}
 	}
@@ -186,16 +224,16 @@ func printQueue(w io.Writer, n int, q *profile.Queue, sections []orderSection) {
 	indent := "    "
 	switch {
 	case q.Layout == profile.LayoutBoard:
-		fmt.Fprintf(w, "\nQueue %d: %s (board, lanes by %s)\n", n, q.Name, q.GroupBy)
+		fmt.Fprintf(w, "\nQueue %d: %s (board, lanes by %s)\n", n, q.name, q.GroupBy)
 	case len(q.Buckets) == 0:
 		indent = "  "
 		unit := " tickets"
 		if len(sections[0].tickets) == 1 {
 			unit = " ticket"
 		}
-		fmt.Fprintf(w, "\nQueue %d: %s (table, %s)\n", n, q.Name, sections[0].size(unit))
+		fmt.Fprintf(w, "\nQueue %d: %s (table, %s)\n", n, q.name, sections[0].size(unit))
 	default:
-		fmt.Fprintf(w, "\nQueue %d: %s (table)\n", n, q.Name)
+		fmt.Fprintf(w, "\nQueue %d: %s (table)\n", n, q.name)
 	}
 
 	place := 0
@@ -205,7 +243,7 @@ func printQueue(w io.Writer, n int, q *profile.Queue, sections []orderSection) {
 		}
 		for _, t := range s.tickets {
 			place++
-			fmt.Fprintf(w, "%s%*d. %-*s  %-*s  %s\n", indent, numW, place, keyW, t.Key, statusW, "["+t.Status+"]", t.Title)
+			fmt.Fprintf(w, "%s%*d. %-*s  %-*s  %s\n", indent, numW, place, keyW, q.src.ref(t), statusW, "["+t.Status+"]", t.Title)
 		}
 	}
 }

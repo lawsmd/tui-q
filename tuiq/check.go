@@ -15,11 +15,27 @@ import (
 // checkSample is how many tickets of each queue the check prints.
 const checkSample = 3
 
-// check runs every queue of the profile once without the interface and
+// check runs every queue of every source once without the interface and
 // prints what came back, with the account, the field names, and the moves
 // open to the first ticket. It reads only. It is run as "tq check" to test
 // a new profile or new credentials.
-func check(w io.Writer, prof *profile.Profile, prov provider.Provider) error {
+func check(w io.Writer, sources []from) error {
+	for i, src := range sources {
+		if len(sources) > 1 {
+			if i > 0 {
+				fmt.Fprintln(w)
+			}
+			fmt.Fprintf(w, "%s\n", src.title)
+		}
+		if err := checkSource(w, src.Profile, src.Provider); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSource is check for one source.
+func checkSource(w io.Writer, prof *profile.Profile, prov provider.Provider) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
@@ -27,7 +43,11 @@ func check(w io.Writer, prof *profile.Profile, prov provider.Provider) error {
 	if err != nil {
 		return fmt.Errorf("account: %w", err)
 	}
-	fmt.Fprintf(w, "Signed in as %s\n\n", me.Name)
+	if me.Name == "" {
+		fmt.Fprint(w, "No account\n\n")
+	} else {
+		fmt.Fprintf(w, "Signed in as %s\n\n", me.Name)
+	}
 	labels, err := prov.FieldLabels(ctx)
 	if err != nil {
 		return fmt.Errorf("field names: %w", err)

@@ -12,15 +12,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lawsmd/tui-q/ext"
-	"github.com/lawsmd/tui-q/internal/attach"
-	"github.com/lawsmd/tui-q/internal/drafts"
 	"github.com/lawsmd/tui-q/internal/editor"
-	"github.com/lawsmd/tui-q/internal/people"
-	"github.com/lawsmd/tui-q/internal/prefs"
 	"github.com/lawsmd/tui-q/internal/session"
 	"github.com/lawsmd/tui-q/internal/ui"
-	"github.com/lawsmd/tui-q/profile"
-	"github.com/lawsmd/tui-q/provider"
 
 	// Platforms available to every build.
 	_ "github.com/lawsmd/tui-q/provider/ado"
@@ -30,6 +24,8 @@ import (
 
 type config struct {
 	profileText string
+	demo        string
+	roots       []string
 	actions     []ext.Action
 	sections    []ext.Section
 	fields      []ext.Fields
@@ -43,6 +39,22 @@ type Option func(*config)
 // names a file that is loaded in its place.
 func WithProfile(text string) Option {
 	return func(c *config) { c.profileText = text }
+}
+
+// WithRoots names the folders the profile covers: the folders the work
+// that the profile's queues hold is done in. Started in one of them, or in
+// a folder under one, tq shows the queues of the profile, with the local
+// tickets of the folder beside them when it has some. Started anywhere
+// else it shows local tickets alone. Without this option the profile
+// covers every folder.
+func WithRoots(dirs ...string) Option {
+	return func(c *config) { c.roots = append(c.roots, dirs...) }
+}
+
+// WithDemo gives the profile that "tq demo" shows, as TOML text. It is for
+// the stock binary: the demo shows made-up tickets and no local ones.
+func WithDemo(text string) Option {
+	return func(c *config) { c.demo = text }
 }
 
 // WithActions adds the instance's own actions to every ticket: a button in
@@ -66,88 +78,121 @@ func WithFields(fields ...ext.Fields) Option {
 
 // usage is printed by "tq help" and with the error for an unknown command.
 const usage = `usage:
-  tq                                  start the interface
+  tq                                  start the interface on the tickets of this folder
   tq LINK                             start on one ticket, named by a link, key or number
   tq order [--queue NAME] [--limit N] print the tickets of each queue in working order
   tq tabs                             print the tickets open in each running tq
   tq check                            read every queue once and print what came back
+  tq new TITLE [--priority N] [--status S] [--tag T] [--body TEXT | -] [--file | --list]
+                                      make a local ticket in this folder and print its name
+  tq guide                            print how local tickets are kept, for an LLM agent
+  tq all [LINK | order | tabs | check]
+                                      the same for the local tickets of every project
+  tq demo [LINK | order | tabs | check]
+                                      the same for the made-up tickets of the demo
   tq help                             print this
 `
 
-// Run starts the interface and returns when the user quits. The program's
-// first argument can name a command that runs without the interface:
-// "order" prints the working order, "tabs" the tickets open in the
-// interfaces that are running, "check" tests a profile, and "help" prints
-// the usage. Any other argument has to name a ticket, by link, key or
-// number: the interface then starts on that ticket and loads no queue. An argument that names neither is an error, so that a mistyped
-// command does not start a full-screen program.
+// Run starts the interface and returns when the user quits.
+//
+// What it shows depends on the folder it is started in. In a folder the
+// profile covers (WithRoots) it shows the queues of the profile, and the
+// local tickets of the folder beside them when the folder has some. In any
+// other folder, and in a program with no profile, it shows local tickets
+// alone: those of the nearest folder upwards that has a .tq folder, or
+// none yet.
+//
+// The program's first argument can name a command that runs without the
+// interface: "order" prints the working order, "tabs" the tickets open in
+// the interfaces that are running, "check" tests a profile, "new" makes a
+// local ticket, "guide" prints how local tickets are kept, and "help"
+// prints the usage. "all" and "demo" come before any of the first three,
+// or alone, and change the tickets it is about: the local tickets of every
+// project on this machine, or the demo's. Any other argument has to name a
+// ticket, by link, key or number: the interface then starts on that ticket
+// and loads no queue. An argument that names neither is an error, so that
+// a mistyped command does not start a full-screen program.
 func Run(opts ...Option) error {
 	var cfg config
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	command, args := "", []string(nil)
-	if len(os.Args) > 1 {
-		command, args = os.Args[1], os.Args[2:]
+	args := os.Args[1:]
+	first := func() string {
+		if len(args) == 0 {
+			return ""
+		}
+		return args[0]
 	}
-	switch command {
+	switch first() {
 	case "help", "-h", "-help", "--help":
 		fmt.Print(usage)
 		return nil
 	}
-	if cfg.profileText == "" {
-		return errors.New("tuiq: no profile given; pass WithProfile")
-	}
-	prof, err := profile.Load(cfg.profileText)
+	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	// What is kept on this machine is kept per site.
-	site := prof.Provider.Kind + " " + prof.Provider.BaseURL
+	mode := ""
+	switch first() {
+	case modeDemo, modeAll:
+		mode, args = args[0], args[1:]
+	case "new":
+		return newTicket(os.Stdout, os.Stdin, cwd, args[1:])
+	case "guide":
+		return guide(os.Stdout, cwd, args[1:])
+	}
+	command := first()
+	if command != "" {
+		args = args[1:]
+	}
+
+	sources, err := cfg.sources(mode, cwd)
+	if err != nil {
+		return err
+	}
 	if command == "tabs" {
 		// The tabs are read from files on this machine, so the command
-		// needs no credentials and is run before the provider is made.
-		dir, err := session.Dir(site)
-		if err != nil {
+		// needs no credentials and is run before any provider is made.
+		// An interface keeps its file under the first platform it shows.
+		var dirs []string
+		files := false
+		for _, src := range sources {
+			dir, err := session.Dir(src.site)
+			if err != nil {
+				return err
+			}
+			dirs, files = append(dirs, dir), files || src.local
+		}
+		return tabs(os.Stdout, dirs, files, args)
+	}
+	for i := range sources {
+		if err := sources[i].connect(); err != nil {
 			return err
 		}
-		return tabs(os.Stdout, dir, args)
-	}
-	prov, err := provider.New(prof.Provider)
-	if err != nil {
-		return err
 	}
 	switch command {
 	case "check":
-		return check(os.Stdout, prof, prov)
+		return check(os.Stdout, sources)
 	case "order":
-		return order(os.Stdout, prof, prov, args)
+		return order(os.Stdout, sources, args)
 	}
-	// Settings changed in the interface are kept per site. Without a place
-	// to keep them they last until the program exits.
+
 	uiOpts := ui.Options{Poll: pollEvery}
-	src := ui.Source{Profile: prof, Provider: prov, Actions: cfg.actions, Sections: cfg.sections, Fields: cfg.fields}
 	if command != "" {
-		id, err := ticketArg(prov, command, args)
+		n, id, err := ticketArg(sources, command, args)
 		if err != nil {
 			fmt.Fprint(os.Stderr, usage)
 			return err
 		}
-		uiOpts.Ticket = id
+		uiOpts.Ticket, uiOpts.TicketSource = id, n
 	}
-	if path, err := prefs.Path(site); err == nil {
-		src.Prefs = prefs.Open(path)
+	list := make([]ui.Source, len(sources))
+	for i := range sources {
+		sources[i].keep()
+		list[i] = sources[i].Source
 	}
-	if dir, err := drafts.Dir(site); err == nil {
-		src.Drafts = drafts.Open(dir)
-	}
-	if path, err := people.Path(site); err == nil {
-		src.People = people.Open(path)
-	}
-	if dir, err := attach.Dir(site); err == nil {
-		src.Files = attach.Open(dir)
-	}
-	if dir, err := session.Dir(site); err == nil {
+	if dir, err := session.Dir(sources[0].site); err == nil {
 		uiOpts.Session = session.Open(dir)
 	}
 	// The comment box is an editor drawn by a browser, which is started
@@ -155,26 +200,13 @@ func Run(opts ...Option) error {
 	uiOpts.OpenEditor, uiOpts.WarmEditor = editor.Open, editor.Warm
 	uiOpts.OpenPicture = editor.OpenPicture
 	defer editor.Shutdown()
-	model := ui.New([]ui.Source{src}, uiOpts)
+	model := ui.New(list, uiOpts)
 	_, err = tea.NewProgram(model).Run()
-	model.Close()
-	return err
+	// A description that was not written yet is written as the interface
+	// closes. One that could not be is lost, and the user is told which.
+	return errors.Join(err, model.Close())
 }
 
 // pollEvery is how often the interface asks a provider whose tickets other
 // programs change whether they have.
 const pollEvery = 2 * time.Second
-
-// ticketArg reads a first argument that is not a command as the link, key
-// or number of a ticket, and returns the ticket's ID. Nothing may follow
-// it on the command line.
-func ticketArg(prov provider.Provider, arg string, rest []string) (string, error) {
-	id, err := prov.Resolve(arg)
-	if err != nil {
-		return "", fmt.Errorf("no command named %q, and it names no ticket: %w", arg, err)
-	}
-	if len(rest) > 0 {
-		return "", fmt.Errorf("unexpected argument %q after the ticket", rest[0])
-	}
-	return id, nil
-}
