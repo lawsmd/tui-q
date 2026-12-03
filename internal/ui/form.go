@@ -23,6 +23,7 @@ const maxFormWidth = 64
 type form struct {
 	title string
 	f     *huh.Form
+	group *huh.Group
 	specs []ticket.FieldSpec
 	// text and list hold what the form's fields write into, by field name.
 	text map[string]*string
@@ -109,10 +110,26 @@ func (m *Model) openForm(title string, specs []ticket.FieldSpec, current map[str
 			fields = append(fields, f)
 		}
 	}
-	fm.f = huh.NewForm(huh.NewGroup(fields...)).WithShowHelp(false)
+	fm.group = huh.NewGroup(fields...)
+	fm.f = huh.NewForm(fm.group).WithShowHelp(false)
 	m.form = fm
 	m.sizeForm()
 	return fm.f.Init()
+}
+
+// grow lets the form's group show every row of its fields, for a field
+// whose text is about to wrap onto more rows. huh's group shows its fields
+// through a viewport whose height it sets once, and would scroll the rows
+// past it out of view.
+func (fm *form) grow() { fm.group.WithHeight(1 << 16) }
+
+// fit makes the form's group as high as its fields and footer now are.
+func (fm *form) fit() {
+	h := lipgloss.Height(fm.group.Content())
+	if s := fm.group.Footer(); s != "" {
+		h += lipgloss.Height(s)
+	}
+	fm.group.WithHeight(h)
 }
 
 // formWidth is the width of the form box in the current pane.
@@ -122,6 +139,7 @@ func (m *Model) formWidth() int { return max(min(maxFormWidth, m.w-2), 10) }
 func (m *Model) sizeForm() {
 	if m.form != nil {
 		m.form.f.WithWidth(m.formWidth() - 4)
+		m.form.fit()
 	}
 }
 
@@ -151,10 +169,12 @@ func (fm *form) values() map[string]ticket.Value {
 // saved or abandoned.
 func (m *Model) formUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 	fm := m.form
+	fm.grow()
 	model, cmd := fm.f.Update(msg)
 	if f, ok := model.(*huh.Form); ok {
 		fm.f = f
 	}
+	fm.fit()
 	switch fm.f.State {
 	case huh.StateCompleted:
 		m.form = nil

@@ -328,6 +328,41 @@ func TestActionFormShowsItsDraftWrapped(t *testing.T) {
 	}
 }
 
+// Text typed into an empty field of a form shows on every row it wraps
+// onto, and the form grows to hold them.
+func TestTypedTextWrapsInTheForm(t *testing.T) {
+	m := newModel(t, 110, 40)
+	m.actions = []ext.Action{{
+		Name: "park",
+		Fields: func(ticket.Ticket) []ticket.FieldSpec {
+			return []ticket.FieldSpec{{Name: "note", Label: "Note", Kind: ticket.KindText}}
+		},
+		Run: func(context.Context, ext.Run) (string, error) { return "", nil },
+	}}
+	drain(t, m, m.runAction(m.actions[0], m.queues[0].tickets[0]))
+	words := strings.Fields("waiting on the customer to send the export they ran last night, then compare the totals with the report and close it out if they agree")
+	for i, w := range words {
+		if i > 0 {
+			w = " " + w
+		}
+		send(t, m, tea.KeyPressMsg{Code: []rune(w)[0], Text: w})
+	}
+	m.View()
+	f := m.form.lines[0]
+	if len(f.rows) < 3 {
+		t.Fatalf("the note is drawn on %d rows: %q", len(f.rows), f.rows)
+	}
+	out := screen(m)
+	for _, w := range words {
+		if !strings.Contains(out, strings.Trim(w, ",")) {
+			t.Fatalf("the form does not show %q:\n%s", w, out)
+		}
+	}
+	if f.at.h != len(f.rows) {
+		t.Fatalf("the text is placed on %d rows for the mouse, drawn on %d", f.at.h, len(f.rows))
+	}
+}
+
 // Text longer than lineRows rows shows the rows around the cursor, and the
 // cursor at the end of a full row goes on a row of its own.
 func TestLineFieldScrollsByRows(t *testing.T) {
