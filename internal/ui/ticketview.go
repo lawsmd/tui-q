@@ -44,7 +44,9 @@ const renameMark = " ✎"
 // and copies the comment. minCommentTitle is the cells of title a border
 // must still have room for to be given the control.
 const (
-	copyControl     = " copy "
+	copyControl = " copy "
+	// copyMark follows the label of a sidebar field that a click copies.
+	copyMark        = " (click to copy)"
 	minCommentTitle = 12
 )
 
@@ -717,17 +719,32 @@ func (tab *ticketTab) sidebarLines(m *Model, w int) ([]string, []labelLine) {
 			continue
 		}
 		text := tab.labelFor(m, name, w)
-		if tab.editable(name) {
+		copies := tab.copies(name)
+		if copies {
+			text = s.Label.Render(fit(tab.src.label(name)+copyMark, w))
+		}
+		if copies || tab.editable(name) {
 			labels = append(labels, labelLine{name: name, line: len(lines), text: text})
 		}
 		lines = append(lines, text)
 		for _, value := range tab.sideValues(m, name) {
-			lines = append(lines, wrapCut(value, w, sideValueRows)...)
+			for _, part := range wrapCut(value, w, sideValueRows) {
+				if copies {
+					labels = append(labels, labelLine{name: name, line: len(lines), text: part})
+				}
+				lines = append(lines, part)
+			}
 		}
 		lines = append(lines, "")
 	}
 	lines, labels = tab.sideButtons(m, ext.DetailsSection, w, lines, labels)
 	return tab.linkLines(m, w, lines, labels)
+}
+
+// copies reports whether a click on a sidebar field copies its value: the
+// profile says so and the ticket has one.
+func (tab *ticketTab) copies(name string) bool {
+	return tab.src.prof.Fields[name].Copy && tab.t.Field(name).String() != ""
 }
 
 // sideFields names the fields of the sidebar for this ticket: the

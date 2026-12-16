@@ -122,3 +122,13 @@ func TestSettingsErrors(t *testing.T) {
 		}
 	}
 }
+
+// A config with a key this version does not know is reported, and the rest
+// of it still holds: no ticket gets a status the project does not have.
+func TestAnUnknownKeyKeepsTheStatuses(t *testing.T) {
+	dir := folder(t, "demo", map[string]string{configFile: "statuses = [\"To look at\", \"Looked at\"]\n\n[fields.open]\nlater = true\n"})
+	got, err := ReadSettings(dir)
+	if err == nil || !reflect.DeepEqual(got.Statuses, []string{"To look at", "Looked at"}) {
+		t.Errorf("statuses = %v, %v", got.Statuses, err)
+	}
+}

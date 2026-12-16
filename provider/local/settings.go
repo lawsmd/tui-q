@@ -109,9 +109,6 @@ func readConfig(dir string, view profile.TicketView) (config, error) {
 	if err != nil {
 		return fail("%s", firstLine(err.Error()))
 	}
-	if extra := meta.Undecoded(); len(extra) > 0 {
-		return fail("unknown key %q", extra[0].String())
-	}
 	if cfg.Prefix != "" && !prefixPattern.MatchString(cfg.Prefix) {
 		return fail("prefix %q is not letters and digits that start with a letter", cfg.Prefix)
 	}
@@ -142,6 +139,12 @@ func readConfig(dir string, view profile.TicketView) (config, error) {
 	case "", LayoutList, LayoutFile:
 	default:
 		return fail("new is %q, and must be %q or %q", cfg.New, LayoutList, LayoutFile)
+	}
+	// The key may be one that a later version of tq knows. The rest of the
+	// file still holds: with the default statuses in its place, a ticket
+	// could be given a status the project does not have.
+	if extra := meta.Undecoded(); len(extra) > 0 {
+		return cfg, fmt.Errorf("%s: unknown key %q", path, extra[0].String())
 	}
 	return cfg, nil
 }

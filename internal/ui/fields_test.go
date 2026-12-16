@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lawsmd/tui-q/ext"
+	"github.com/lawsmd/tui-q/profile"
 	"github.com/lawsmd/tui-q/provider/fake"
 	"github.com/lawsmd/tui-q/ticket"
 )
@@ -130,5 +131,41 @@ func TestTicketFieldIsPickedFromASearch(t *testing.T) {
 	clickLayer(t, m, idPickClear)
 	if got := parent(); m.picker != nil || got.String() != "" {
 		t.Fatalf("after clear: box %v, parent %+v", m.picker != nil, got)
+	}
+}
+
+// A click on the label or on any line of the value copies the whole value,
+// also when the sidebar cuts it, and opens no editor.
+func TestAFieldCanCopyItsValueOnAClick(t *testing.T) {
+	m := newModel(t, 120, 40)
+	prof := m.sources[0].prof
+	prof.Fields = map[string]profile.Field{"labels": {Label: "Labels", Copy: true}}
+	clickLayer(t, m, layerID(idRow, 0))
+	m.View()
+	tab := m.tabs[m.activeTab]
+	want := tab.t.Field("labels").String()
+	if want == "" || !strings.Contains(sidebarText(m), "Labels"+copyMark) {
+		t.Fatalf("labels are %q in\n%s", want, sidebarText(m))
+	}
+	clicked := 0
+	for i := 0; i < len(tab.fields); i++ {
+		if tab.fields[i] != "labels" {
+			continue
+		}
+		layer := m.comp.GetLayer(layerID(idField, i))
+		x, y := layer.GetX(), layer.GetY()
+		m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		_, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+		if text, ok := clipboard(cmd); !ok || text != want {
+			t.Errorf("click %d copied %q, want %q", i, text, want)
+		}
+		if m.picker != nil || m.form != nil || m.menu != nil {
+			t.Fatal("the click opened an editor")
+		}
+		clicked++
+		m.View()
+	}
+	if clicked < 2 {
+		t.Errorf("%d lines of the field can be clicked, want its label and its value", clicked)
 	}
 }

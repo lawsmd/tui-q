@@ -167,6 +167,10 @@ type Field struct {
 	// icon. The key "*" names the icon for every other value. A table
 	// shows the icon in place of the value.
 	Icons map[string]string `toml:"icons"`
+	// Copy makes a click on the field in the sidebar put its value on the
+	// clipboard, in place of opening an editor. It suits a command or an
+	// address.
+	Copy bool `toml:"copy"`
 }
 
 // AnyValue is the key in Icons for the values that have no entry.

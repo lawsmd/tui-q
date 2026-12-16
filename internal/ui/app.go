@@ -1357,7 +1357,11 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 		case kind == idAssign:
 			m.assignMenu(src, tab.t, ev.X, ev.Y)
 		case n >= 0 && n < len(tab.fields):
-			return m.editField(tab, tab.fields[n], ev.X, ev.Y)
+			name := tab.fields[n]
+			if tab.copies(name) {
+				return m.copy(tab.t.Field(name).String(), tab.t.Field(name).String())
+			}
+			return m.editField(tab, name, ev.X, ev.Y)
 		}
 	}
 	return nil

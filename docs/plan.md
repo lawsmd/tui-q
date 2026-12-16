@@ -118,7 +118,8 @@ and `ToTicket`, so an instance can build a queue of its own from them.
   sidebar lists the tickets a ticket is linked to (`links`, off unless set); whether
   the description is edited in place (`body = "slate"`, or `"text"` unless set).
 - `[fields.<name>]`: platform field ID, type, label. A field with no label is shown
-  under the name the platform gives it.
+  under the name the platform gives it. With `copy = true` a click on the field in the
+  sidebar copies its value, and the field is not edited there.
 - `[fields.<name>.icons]`: a map from a value of the field to the name of an icon in
   `docs/icons.md`. The key `"*"` names the icon for every other value; without it such
   a value shows `·`. A table shows the icon in place of the value, in a column one cell
