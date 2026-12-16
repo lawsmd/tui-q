@@ -113,6 +113,10 @@ type Bucket struct {
 	// which it leaves out. The heading of a bucket with About has an info
 	// mark, and the text shows while the mouse is over the mark.
 	About string `toml:"about"`
+	// Finished says that nothing is left to do for the tickets of the
+	// bucket. They are drawn in grey, below every other section, the one
+	// for tickets that match no bucket included.
+	Finished bool `toml:"finished"`
 }
 
 // OwnQueries reports whether every bucket of the queue has its own query,

@@ -164,6 +164,8 @@ type line struct {
 	// about is set on the heading of a bucket whose profile has About,
 	// to the index of the bucket plus one.
 	about int
+	// finished says the line belongs to a bucket of finished tickets.
+	finished bool
 }
 
 // sections sorts the tickets of a table with buckets: one list of ticket
@@ -175,8 +177,9 @@ func (q *queue) sections() [][]int {
 }
 
 // lines lists the lines of a table from top to bottom. A table with
-// buckets has a blank line and a heading over each one, and a last section named Other for
-// the tickets that match no bucket.
+// buckets has a blank line and a heading over each one, and then a section
+// named Other for the tickets that match no bucket. The buckets of finished
+// tickets come after that.
 func (q *queue) lines() []line {
 	if len(q.cfg.Buckets) == 0 {
 		out := make([]line, len(q.tickets))
@@ -185,11 +188,24 @@ func (q *queue) lines() []line {
 		}
 		return out
 	}
+	var order, last []int
+	for j, b := range q.cfg.Buckets {
+		if b.Finished {
+			last = append(last, j)
+		} else {
+			order = append(order, j)
+		}
+	}
+	order = append(append(order, len(q.cfg.Buckets)), last...)
+
 	var out []line
-	for j, members := range q.sections() {
-		head := line{ticket: -1, heading: fmt.Sprintf("Other (%d)", len(members))}
+	sections := q.sections()
+	for _, j := range order {
+		members, finished := sections[j], false
+		head := line{ticket: -1, heading: fmt.Sprintf("Other (%d): these match no bucket", len(members))}
 		if j < len(q.cfg.Buckets) {
 			b := q.cfg.Buckets[j]
+			finished = b.Finished
 			head.heading = fmt.Sprintf("%s (%d)", b.Name, len(members))
 			if b.About != "" {
 				head.about = j + 1
@@ -220,12 +236,13 @@ func (q *queue) lines() []line {
 				head.pager, head.prev, head.next = j+1, st.page > 0, more
 			}
 		} else if len(members) == 0 || q.cfg.HideUnmatched {
-			break
+			continue
 		}
+		head.finished = finished
 		// A blank line sets each section off from what is above it.
 		out = append(out, line{ticket: -1}, head)
 		for n, i := range members {
-			out = append(out, line{ticket: i, odd: n%2 == 1})
+			out = append(out, line{ticket: i, odd: n%2 == 1, finished: finished})
 		}
 	}
 	return out
@@ -341,7 +358,11 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 			continue
 		}
 		if ln.ticket < 0 {
-			heading := s.Bucket.Render(fit(" "+ln.heading, a.w))
+			style := s.Bucket
+			if ln.finished {
+				style = style.Foreground(s.Faint.GetForeground())
+			}
+			heading := style.Render(fit(" "+ln.heading, a.w))
 			layers = append(layers, lipgloss.NewLayer(heading).X(a.x).Y(a.y+1+row).Z(zScenery))
 			// The info mark sits at the right end, just left of the pager.
 			if x := a.x + a.w - moreWidth - lipgloss.Width(infoGlyph); ln.about > 0 && x > a.x+2+lipgloss.Width(ln.heading) {
@@ -363,6 +384,9 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 		style := s.Row
 		if ln.odd {
 			style = s.RowAlt
+		}
+		if ln.finished {
+			style = style.Foreground(s.Faint.GetForeground())
 		}
 		y := a.y + 1 + row
 		line := fit(lead+strings.Join(cells, gap), a.w)
