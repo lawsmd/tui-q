@@ -54,6 +54,7 @@ go run ./cmd/tq
 | Click a queue tab | show that queue |
 | Click a ticket | open it in a ticket tab |
 | Click `x` on a ticket tab | close it |
+| Click `X` in the top right corner | quit |
 | Mouse wheel | scroll |
 | Click `‹` or `›` on a bucket heading | previous or next page of the bucket |
 | `tab`, `shift+tab` | next and previous queue |

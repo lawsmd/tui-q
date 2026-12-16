@@ -82,6 +82,23 @@ func (m *Model) contentArea() area {
 	return area{x: 0, y: top, w: m.w, h: m.h - top - 1}
 }
 
+// quitGlyph is drawn on the button that closes the program.
+const quitGlyph = "X"
+
+// cornerButtons is the right end of the top row: the refresh button, and in
+// the corner the button that closes the program. It also returns where they
+// begin.
+func (m *Model) cornerButtons(w int) ([]*lipgloss.Layer, int) {
+	quit := m.styles.Button.Render(quitGlyph)
+	quitX := w - lipgloss.Width(quit)
+	refresh := m.styles.Button.Render("refresh")
+	refreshX := quitX - 1 - lipgloss.Width(refresh)
+	return []*lipgloss.Layer{
+		lipgloss.NewLayer(refresh).ID(idRefresh).X(refreshX).Z(zItem),
+		lipgloss.NewLayer(quit).ID(idQuit).X(quitX).Z(zItem),
+	}, refreshX
+}
+
 // onlyKey is the key of the one ticket the program was started to show,
 // or its ID until the ticket has loaded.
 func (m *Model) onlyKey() string {
@@ -96,9 +113,8 @@ func (m *Model) onlyKey() string {
 func (m *Model) onlyRow(w int) []*lipgloss.Layer {
 	s := m.styles
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(s.TabRow.Render(blank(w, 1))).Z(zScenery)}
-	button := s.Button.Render("refresh")
-	buttonX := w - lipgloss.Width(button)
-	layers = append(layers, lipgloss.NewLayer(button).ID(idRefresh).X(buttonX).Z(zItem))
+	buttons, buttonX := m.cornerButtons(w)
+	layers = append(layers, buttons...)
 	if key := s.TabActive.Render(m.onlyKey()); lipgloss.Width(key) < buttonX {
 		layers = append(layers, lipgloss.NewLayer(key).Z(zItem))
 	}
@@ -111,9 +127,8 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 	s := m.styles
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(s.TabRow.Render(blank(w, 1))).Z(zScenery)}
 
-	button := s.Button.Render("refresh")
-	buttonX := w - lipgloss.Width(button)
-	layers = append(layers, lipgloss.NewLayer(button).ID(idRefresh).X(buttonX).Z(zItem))
+	buttons, buttonX := m.cornerButtons(w)
+	layers = append(layers, buttons...)
 	// A table has a gear beside the refresh button for the settings of the
 	// view: which columns it shows and how.
 	if m.activeTab < 0 && m.queues[m.activeQueue].cfg.Layout == profile.LayoutTable {
