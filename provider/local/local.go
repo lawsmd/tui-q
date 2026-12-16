@@ -256,10 +256,13 @@ func (p *Provider) Owns(input string) bool {
 	return slices.ContainsFunc(p.stores, func(s *store) bool { return s.prefix() == prefix })
 }
 
-// Search understands the queries of internal/query. The tickets come
+// done reports whether the status of a ticket counts as finished.
+func done(t ticket.Ticket) bool { return t.Fields[FieldState].Text == StateDone }
+
+// Search understands the queries of internal/query. The open tickets come
 // sorted by priority, the highest first, then by age, the oldest first,
-// then by the number in the key. A ticket tq cannot read comes before
-// them all.
+// then by the number in the key. The finished ones follow, the one changed
+// last first. A ticket tq cannot read comes before them all.
 func (p *Provider) Search(ctx context.Context, text string) ([]ticket.Ticket, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -288,6 +291,10 @@ func (p *Provider) Search(ctx context.Context, text string) ([]ticket.Ticket, er
 			return a.fault != ""
 		case a.fault != "":
 			return false
+		case done(hits[i].t) != done(hits[j].t):
+			return done(hits[j].t)
+		case done(hits[i].t) && !a.updated.Equal(b.updated):
+			return a.updated.After(b.updated)
 		case a.priority != b.priority:
 			return a.priority < b.priority
 		case !a.created.Equal(b.created):

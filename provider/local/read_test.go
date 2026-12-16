@@ -947,3 +947,22 @@ func TestCancelledContext(t *testing.T) {
 		t.Error("Stamp with a cancelled context gave no error")
 	}
 }
+
+func TestSearchPutsTheFinishedLastAndTheLatestOfThemFirst(t *testing.T) {
+	one := func(status, priority, day string) string {
+		return "+++\ntitle = \"x\"\nstatus = \"" + status + "\"\npriority = " + priority +
+			"\ncreated = 2026-03-01T09:00:00Z\nupdated = 2026-03-" + day + "T09:00:00Z\n+++\n"
+	}
+	dir := folder(t, "demo", map[string]string{
+		"tickets/DEMO-1.md": one("Done", "1", "02"),
+		"tickets/DEMO-2.md": one("Open", "5", "01"),
+		"tickets/DEMO-3.md": one("Done", "5", "09"),
+	})
+	var keys []string
+	for _, got := range search(t, open(dir), "") {
+		keys = append(keys, got.Key)
+	}
+	if strings.Join(keys, " ") != "DEMO-2 DEMO-3 DEMO-1" {
+		t.Errorf("got %v", keys)
+	}
+}
