@@ -289,6 +289,7 @@ go run ./cmd/tq demo
 | Click a ticket | open it in a ticket tab |
 | Click the key of a linked ticket | open that ticket in a ticket tab |
 | Click `x` on a ticket tab | close it |
+| Click `X` in the top right corner | quit |
 | Mouse wheel | scroll |
 | Drag over text | select it; letting go copies it to the clipboard |
 | Click `‹` or `›` on a bucket heading | previous or next page of the bucket |

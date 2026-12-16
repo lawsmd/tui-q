@@ -48,6 +48,7 @@ const (
 	idTabClose  = "tabx"
 	idRow       = "row"
 	idRefresh   = "refresh"
+	idQuit      = "quit"
 	// idNew is the button that makes a ticket in the queue on screen.
 	idNew      = "new"
 	idStatus   = "status"
@@ -978,6 +979,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sel = nil
 			m.tabDrag = nil
 			m.cancelResize()
+			// The button that closes the program works while the user waits
+			// on a request, as ctrl+c does.
+			if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft && m.at(c.X, c.Y) == idQuit {
+				return m, tea.Quit
+			}
 			return m, nil
 		}
 		if cmd, ok := m.composerMouse(msg); ok {
@@ -1278,6 +1284,8 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 		m.queues[m.activeQueue].scrollSideways(1)
 	case idRefresh:
 		return m.refresh()
+	case idQuit:
+		return tea.Quit
 	case idNew:
 		return m.newTicket()
 	case idStatus:
