@@ -546,6 +546,7 @@ func (tab *ticketTab) mainLines(m *Model, w int, split bool) ([]string, []labelL
 		empty := "none"
 		if name == ticket.FieldBody {
 			empty = "(no description)"
+			value = ticket.NameFiles(value, tab.t.Attachments)
 		} else if tab.editable(name) {
 			label += editMark
 			text := s.Section.Render(ruleTitle(label, w))

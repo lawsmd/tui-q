@@ -388,6 +388,15 @@ func (s *store) ticket(r *record, set Settings, full bool) ticket.Ticket {
 		return t
 	}
 	t.Comments = slices.Clone(r.comments)
+	// The body stays as the file has it, since the editor writes it back.
+	// Nothing writes a comment back.
+	folder := filepath.Dir(r.src.path)
+	t.Attachments = addPictures(nil, t.Body, folder)
+	for i, c := range t.Comments {
+		files := addPictures(nil, c.Body, folder)
+		t.Comments[i].Body = ticket.NameFiles(c.Body, files)
+		t.Attachments = addPictures(t.Attachments, c.Body, folder)
+	}
 	t.Editable = []ticket.FieldSpec{
 		{Name: ticket.FieldTitle, Label: "Title", Kind: ticket.KindText, Required: true},
 		{Name: ticket.FieldPriority, Label: "Priority", Kind: ticket.KindSelect, Required: true, Options: priorities()},

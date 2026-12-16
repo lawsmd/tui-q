@@ -100,6 +100,26 @@ looking in `tickets.toml` and at the names in `.tq/tickets/`, and use the next n
 give a ticket a key that another ticket has or had. Then add a `[[ticket]]` table at the end
 of `tickets.toml`, or create `.tq/tickets/DEMO-9.md`.
 
+## Showing a picture
+
+Name the file in the description or in a comment, on a line of its own, with its path from
+the folder of the ticket's file:
+
+```markdown
+![The gate](../../pictures/gate.png)
+```
+
+`tq` draws the picture in the ticket when `config.toml` has both of these:
+
+```toml
+[ticket]
+body = "text"
+pictures = true
+```
+
+The description is then text, with the comments under it, and is changed in the file. PNG,
+JPEG and GIF files are drawn. A path with a space goes between `<` and `>`.
+
 ## Moving and prioritising a ticket
 
 Change `status` to move a ticket and `priority` to change its place in the working order,

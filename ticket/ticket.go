@@ -179,6 +179,20 @@ type Attachment struct {
 	MIME string
 	// Size is in bytes, or 0 when the platform does not give one.
 	Size int64
+	// InText is the Markdown that shows the file in a body the provider
+	// gives as it is kept, such as "![map](map.png)". It is empty when the
+	// body holds Ref.
+	InText string
+}
+
+// NameFiles returns body with the Ref of each file in place of its InText.
+func NameFiles(body string, files []Attachment) string {
+	for _, a := range files {
+		if a.InText != "" {
+			body = strings.ReplaceAll(body, a.InText, a.Ref())
+		}
+	}
+	return body
 }
 
 // imageTypes are the media types of the pictures tui-q shows, with the
