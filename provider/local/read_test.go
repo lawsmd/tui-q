@@ -140,7 +140,7 @@ func TestBothLayoutsInOneProject(t *testing.T) {
 	p := open(dir)
 
 	list := search(t, p, "")
-	if got := keys(list); got != "DEMO-3 DEMO-1 DEMO-2" {
+	if got := keys(list); got != "DEMO-1 DEMO-2 DEMO-3" {
 		t.Fatalf("keys = %q", got)
 	}
 	for _, tk := range list {
@@ -738,7 +738,7 @@ func TestStampChangesOnlyWhenAFileDoes(t *testing.T) {
 		last = s
 	}
 	// The tickets are read again after each change.
-	if got := keys(search(t, p, "")); got != "DEMO-3 DEMO-1 DEMO-2 DEMO-4" {
+	if got := keys(search(t, p, "")); got != "DEMO-1 DEMO-2 DEMO-4 DEMO-3" {
 		t.Fatalf("keys after the changes = %q", got)
 	}
 	if got := load(t, p, "demo/DEMO-3").Body; !strings.Contains(got, "carrots") {
@@ -928,7 +928,7 @@ func TestReadsAtTheSameTimeAgree(t *testing.T) {
 		}
 	}
 	wg.Wait()
-	if got := keys(search(t, p, "")); got != "DEMO-3 DEMO-1 DEMO-2 DEMO-9" {
+	if got := keys(search(t, p, "")); got != "DEMO-1 DEMO-2 DEMO-9 DEMO-3" {
 		t.Fatalf("keys = %q", got)
 	}
 }

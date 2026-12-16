@@ -31,7 +31,8 @@ in `tickets.toml`. Give a ticket its own file when its description is long.
 Any other key is a custom field. `tq` edits a custom field that holds a string or a list of
 strings, and shows any other value as the file has it.
 
-`tq` sorts tickets by `priority`, then by `created` with the oldest first, then by the
+`tq` lists open tickets before finished ones, and finished ones by `updated` with the newest
+first. It sorts open tickets by `priority`, then by `created` with the oldest first, then by the
 number in the key.
 
 ## A ticket in the list
