@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/lawsmd/slate"
 	"github.com/lawsmd/slate/bubble"
+	"github.com/lawsmd/slate/obsidian"
 
 	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/ticket"
@@ -46,10 +47,22 @@ type Config struct {
 	Meta  map[string]string
 	// Mentions finds the users offered after "@". Nil turns that off.
 	Mentions func(ctx context.Context, query string) ([]ticket.User, error)
+	// KeepPicture keeps a picture the user pastes and returns the name the
+	// text has for it. The editor calls it from a goroutine of its own. Nil
+	// turns the pasting of pictures off.
+	KeepPicture func(mime string, data []byte) (name string, err error)
+	// PictureFile returns the file of a picture the text names, or false for
+	// a name that is none of the pictures kept. Another program can write
+	// any name into the text.
+	PictureFile func(name string) (path string, ok bool)
 	// Background is the colour the box is drawn on, as "#rrggbb". Empty
 	// means the terminal's own.
 	Background string
 }
+
+// OpPaste is the Op of Failed when a picture could not be pasted, as when
+// the clipboard holds none.
+const OpPaste = "PasteImage"
 
 // Changed is the message Changes gives when the text of a box changed.
 type Changed struct {
@@ -139,6 +152,18 @@ func Open(cfg Config) (Box, error) {
 				out[i] = slate.Mention{ID: u.ID, Name: u.Name}
 			}
 			return out, err
+		}
+	}
+	if keep := cfg.KeepPicture; keep != nil {
+		opts.StoreImage = func(_ context.Context, mime string, data []byte) (string, error) { return keep(mime, data) }
+	}
+	if file := cfg.PictureFile; file != nil {
+		opts.Assets = func(_ context.Context, name string, maxWidth int) (string, []byte, error) {
+			path, ok := file(name)
+			if !ok {
+				return "", nil, fmt.Errorf("there is no picture %q", name)
+			}
+			return obsidian.Picture(path, maxWidth)
 		}
 	}
 	m, err := bubble.Open(bubble.Config{Options: opts, Title: cfg.Title, Meta: cfg.Meta})

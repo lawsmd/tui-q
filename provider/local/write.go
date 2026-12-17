@@ -108,6 +108,9 @@ type draft struct {
 	body *string
 	// settings are the settings of the project.
 	settings Settings
+	// folder is the folder of the file the ticket is in, which a path in
+	// its text starts from.
+	folder string
 }
 
 // change rewrites one ticket: it reads the file the ticket is in, lets
@@ -141,7 +144,7 @@ func (s *store) change(key string, hook func(string), edit func(*draft) error) e
 			return fmt.Errorf("%s cannot be changed: %s", r.key, r.fault)
 		}
 		path = r.src.path
-		d := &draft{raw: cloneTable(r.raw), settings: snap.settings}
+		d := &draft{raw: cloneTable(r.raw), settings: snap.settings, folder: filepath.Dir(path)}
 		if err := edit(d); err != nil {
 			return err
 		}

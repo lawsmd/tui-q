@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,6 +95,8 @@ type Provider struct {
 	// touches holds the latest change made by the first of People to each
 	// ticket, by ticket ID.
 	touches map[string]touch
+	// pictures holds the files added with comments, by attachment ID.
+	pictures map[string][]byte
 	// touched counts the changes made through Touch and Edit.
 	touched int
 }
@@ -375,10 +379,52 @@ func (p *Provider) ReadAttachment(ctx context.Context, a ticket.Attachment) (io.
 	if err := p.wait(ctx); err != nil {
 		return nil, err
 	}
-	if a.ID != screenshot.ID {
+	p.mu.Lock()
+	data, ok := p.pictures[a.ID]
+	p.mu.Unlock()
+	if !ok && a.ID == screenshot.ID {
+		data, ok = picture(), true
+	}
+	if !ok {
 		return nil, fmt.Errorf("attachment %s not found", a.ID)
 	}
-	return io.NopCloser(bytes.NewReader(picture())), nil
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+// The provider takes pictures with a comment.
+var _ provider.PictureCommenter = (*Provider)(nil)
+
+// AddPictureComment keeps the pictures in memory and adds a comment that
+// shows them.
+func (p *Provider) AddPictureComment(ctx context.Context, report func(string), id, kind, body string, pictures []provider.NewPicture) error {
+	var added []ticket.Attachment
+	files := map[string][]byte{}
+	for _, pic := range pictures {
+		report("attaching " + pic.Name)
+		data, err := os.ReadFile(pic.Path)
+		if err != nil {
+			return err
+		}
+		a := ticket.Attachment{ID: id + "-" + pic.Name, Name: pic.Name, MIME: pic.MIME, Size: int64(len(data))}
+		added, files[a.ID] = append(added, a), data
+		body = strings.ReplaceAll(body, "![]("+pic.Name+")", a.Ref())
+	}
+	report("sending it")
+	if err := p.AddComment(ctx, id, kind, body); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pictures == nil {
+		p.pictures = map[string][]byte{}
+	}
+	maps.Copy(p.pictures, files)
+	t, err := p.find(id)
+	if err != nil {
+		return err
+	}
+	t.Attachments = append(slices.Clone(t.Attachments), added...)
+	return nil
 }
 
 // Me is the first of People.

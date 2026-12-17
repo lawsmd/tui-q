@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -52,8 +53,13 @@ type needFieldsMsg struct {
 // several requests, and fn names each to report before making it, so the
 // status bar says which one the user is waiting on.
 func (m *Model) write(label string, undo func(), fn ops.StepFunc) tea.Cmd {
+	return m.writeFor(label, 0, undo, fn)
+}
+
+// writeFor is write with a timeout of its own. Zero means the usual one.
+func (m *Model) writeFor(label string, timeout time.Duration, undo func(), fn ops.StepFunc) tea.Cmd {
 	m.undo = undo
-	return m.spinWith(m.ops.StartSteps(label, ops.Write, 0, fn))
+	return m.spinWith(m.ops.StartSteps(label, ops.Write, timeout, fn))
 }
 
 // reloaded reads a ticket back after a write and wraps it for the model.

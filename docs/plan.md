@@ -237,6 +237,14 @@ and `ToTicket`, so an instance can build a queue of its own from them.
 - What is typed is kept as a draft per ticket, as Markdown, in the user's configuration
   directory. Leaving the ticket or quitting closes the box and keeps the draft. `discard`
   removes it, and so does sending.
+- `ctrl+v` with a picture on the clipboard pastes it into the comment, on Jira and on
+  local tickets. Windows Terminal sends an empty paste in that case, which makes slate
+  read the clipboard, and `alt+v` does the same. The picture is a file in a folder beside
+  the draft (`internal/drafts`), and the text names it. On sending, the provider stores
+  the files and puts its own names in the comment (`provider.PictureCommenter`). Jira
+  attaches each file, finds its ID in the media store through the redirect of its
+  content, and gets a `media` node with that ID. Jira does not document that way of
+  finding the ID. Azure DevOps and the editor of a description take no picture.
 - One editor exists at a time, for the ticket on screen. Showing another ticket closes
   it and opens one for that ticket. A menu or a form shown over it stops it drawing
   until the menu or form closes.

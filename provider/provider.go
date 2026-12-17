@@ -125,6 +125,31 @@ type Commenter interface {
 	AddComment(ctx context.Context, id, kind, body string) error
 }
 
+// PictureCommenter is a Commenter that takes pictures with a comment. The
+// comment box lets the user paste a picture only for a provider that
+// implements it.
+type PictureCommenter interface {
+	Commenter
+	// AddPictureComment is AddComment for a body that can show pictures. The
+	// body names each picture by its Name: in Markdown as the address of an
+	// image, and in CommentJira as the id of a media node. The provider
+	// stores the files on the platform and puts what the platform calls them
+	// in place of the names. When the comment is not added it takes the
+	// files away again. It names each request to report before making it.
+	AddPictureComment(ctx context.Context, report func(string), id, kind, body string, pictures []NewPicture) error
+}
+
+// NewPicture is a picture to be sent to a platform.
+type NewPicture struct {
+	// Name is a file name with an extension, made of characters that need no
+	// escape in a URL.
+	Name string
+	// MIME is the media type, such as "image/png".
+	MIME string
+	// Path is the file on this machine.
+	Path string
+}
+
 // Mentioner is a Provider whose search for people to mention in a comment
 // differs from Users. The comment box asks Users where a provider does not
 // implement it.

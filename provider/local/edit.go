@@ -163,13 +163,20 @@ func (p *Provider) CommentKinds() []provider.CommentKind { return nil }
 func (p *Provider) AddComment(ctx context.Context, id, _, body string) error {
 	text := storedBody(body)
 	if text == "" {
-		return fmt.Errorf("a comment needs text")
+		return errNoText
 	}
 	return p.change(ctx, id, func(d *draft) error {
-		comments, _ := tableList(d.raw[keyComment])
-		d.raw[keyComment] = append(slices.Clone(comments), map[string]any{keyAt: now(), keyBody: text})
+		d.comment(text)
 		return nil
 	})
+}
+
+var errNoText = errors.New("a comment needs text")
+
+// comment adds a comment with the time after the others of the ticket.
+func (d *draft) comment(text string) {
+	comments, _ := tableList(d.raw[keyComment])
+	d.raw[keyComment] = append(slices.Clone(comments), map[string]any{keyAt: now(), keyBody: text})
 }
 
 // OnCreate sets the function that is called after each ticket is made,

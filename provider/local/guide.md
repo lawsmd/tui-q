@@ -10,6 +10,7 @@ edits those files as text. This guide gives their form and says what `tq` does w
 | `.tq/config.toml` | Settings of the project. Optional. |
 | `.tq/tickets.toml` | Tickets as `[[ticket]]` tables. |
 | `.tq/tickets/DEMO-7.md` | One ticket: TOML between two lines of `+++`, then its description in Markdown. |
+| `.tq/pictures/` | Pictures pasted into comments in `tq`. Other pictures may be kept here too. |
 | `.tq/.lock` | Present while `tq` writes. Leave it alone. |
 
 A project may keep tickets in the list, in files of their own, or in both. Put a short task
@@ -119,6 +120,9 @@ pictures = true
 
 The description is then text, with the comments under it, and is changed in the file. PNG,
 JPEG and GIF files are drawn. A path with a space goes between `<` and `>`.
+
+`tq` copies a picture pasted into a comment to `.tq/pictures/` and names it from there:
+`pictures/NAME.png` in `tickets.toml` and `../pictures/NAME.png` in a ticket file.
 
 ## Moving and prioritising a ticket
 

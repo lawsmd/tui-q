@@ -22,6 +22,8 @@ const (
 	listFile = "tickets.toml"
 	// filesDir holds the tickets that each have a file of their own.
 	filesDir = "tickets"
+	// picturesDir holds the pictures tq puts in comments.
+	picturesDir = "pictures"
 	// fileExt ends the name of a ticket file.
 	fileExt = ".md"
 	// lockFile is there while tq writes.

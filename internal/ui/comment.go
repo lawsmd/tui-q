@@ -37,6 +37,9 @@ const (
 // typing does not write a file for every key.
 const draftDelay = 500 * time.Millisecond
 
+// pictureTimeout bounds the sending of a comment with pictures.
+const pictureTimeout = 3 * time.Minute
+
 // composer is the comment box of the ticket on screen. There is one at
 // most: showing another ticket or a queue closes it and keeps its text as
 // a draft.
@@ -179,6 +182,7 @@ func (m *Model) openComposer(src *source, t ticket.Ticket) tea.Cmd {
 		return nil
 	}
 	m.closeComposer(true)
+	src.drafts.Prune(t.ID)
 	draft := src.drafts.Get(t.ID)
 	m.composer = &composer{src: src, id: t.ID, key: t.Key, filled: strings.TrimSpace(draft) != "", crowd: &crowd{}}
 	m.composer.crowd.set(t.People)
@@ -192,6 +196,10 @@ func (m *Model) openComposer(src *source, t ticket.Ticket) tea.Cmd {
 		// The editor calls this from its own goroutine while the user
 		// types a name, so it does not go through the operation runner.
 		Mentions: mentions(src.prov, src.people, t.ID, m.composer.crowd),
+	}
+	if _, ok := cm.(provider.PictureCommenter); ok {
+		cfg.KeepPicture = func(mime string, data []byte) (string, error) { return src.drafts.AddPicture(t.ID, mime, data) }
+		cfg.PictureFile = func(name string) (string, bool) { return src.drafts.Picture(t.ID, name) }
 	}
 	// Opening starts a page in a browser, which takes too long for Update.
 	// It waits for the box before it to have closed: a box that closes
@@ -422,7 +430,7 @@ func (m *Model) discardComment() {
 	src, id, key := c.src, c.id, c.key
 	had := src.drafts.Get(id) != "" || (c.box != nil && strings.TrimSpace(c.box.Text()) != "")
 	m.closeComposer(false)
-	if err := src.drafts.Set(id, ""); err != nil {
+	if err := src.drafts.Clear(id); err != nil {
 		m.notice = "Removing the draft failed: " + err.Error()
 		return
 	}
@@ -478,18 +486,40 @@ func (m *Model) sendComment() tea.Cmd {
 			what = "Commented on " + key + " (" + k.Name + ")"
 		}
 	}
-	return m.write("Commenting on "+key, nil, func(ctx context.Context, report func(string)) (tea.Msg, error) {
+	// A comment with pictures is given the time their upload can take.
+	timeout := time.Duration(0)
+	if len(src.draftPictures(id, c.box.Text())) > 0 {
+		timeout = pictureTimeout
+	}
+	return m.writeFor("Commenting on "+key, timeout, nil, func(ctx context.Context, report func(string)) (tea.Msg, error) {
 		report("reading the comment from the box")
 		body, err := box.Export(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("%s: the comment could not be read from the box: %w", key, err)
 		}
-		report("sending it")
-		if err := cm.AddComment(ctx, id, kind, body); err != nil {
+		if pc, ok := cm.(provider.PictureCommenter); ok {
+			err = pc.AddPictureComment(ctx, report, id, kind, body, src.draftPictures(id, body))
+		} else {
+			report("sending it")
+			err = cm.AddComment(ctx, id, kind, body)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
 		return commentedMsg{src: src, id: id, mentioned: mentioned, changed: m.reloaded(src, ctx, report, id, what)}, nil
 	})
+}
+
+// draftPictures are the pictures pasted into the comment on a ticket that
+// its text still shows.
+func (src *source) draftPictures(id, body string) []provider.NewPicture {
+	var out []provider.NewPicture
+	for _, name := range src.drafts.PicturesIn(id, body) {
+		if path, ok := src.drafts.Picture(id, name); ok {
+			out = append(out, provider.NewPicture{Name: name, MIME: ticket.ImageType(name), Path: path})
+		}
+	}
+	return out
 }
 
 // commented clears away a comment that was sent. The box is closed, and
@@ -500,7 +530,7 @@ func (m *Model) commented(msg commentedMsg) {
 		m.closeComposer(false)
 	}
 	delete(src.kinds, msg.id)
-	if err := src.drafts.Set(msg.id, ""); err != nil {
+	if err := src.drafts.Clear(msg.id); err != nil {
 		m.notice = "Removing the draft failed: " + err.Error()
 	}
 	// The people mentioned are offered first after the next "@". Failing to
@@ -663,7 +693,26 @@ func (m *Model) composerKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		// for one of the ticket view's shortcuts.
 		return nil, true
 	}
+	switch msg.String() {
+	case "ctrl+v", "alt+v":
+		// The box pastes a picture on these keys.
+		if !m.takesPictures() {
+			return nil, true
+		}
+	}
 	return c.box.Update(msg), true
+}
+
+// takesPictures says whether a picture can go with the comment in the box,
+// and tells the user when it cannot. It clears what the status bar said
+// about the paste before this one.
+func (m *Model) takesPictures() bool {
+	m.notice = ""
+	if _, ok := m.commenter(m.composer.src).(provider.PictureCommenter); ok {
+		return true
+	}
+	m.notice = "A comment on " + m.composer.key + " takes text only: a picture cannot be sent with it."
+	return false
 }
 
 // composerMouse gives the comment box the mouse events that are its own.
@@ -718,8 +767,15 @@ func (m *Model) composerPass(msg tea.Msg) tea.Cmd {
 	if c == nil || c.box == nil {
 		return nil
 	}
-	if _, paste := msg.(tea.PasteMsg); paste && (!c.writing || c.covered || m.jumping) {
-		return nil
+	if p, paste := msg.(tea.PasteMsg); paste {
+		if !c.writing || c.covered || m.jumping {
+			return nil
+		}
+		// A terminal sends an empty paste when the clipboard holds a picture
+		// and no text, and the box then reads the picture.
+		if p.Content == "" && !m.takesPictures() {
+			return nil
+		}
 	}
 	return c.box.Update(msg)
 }

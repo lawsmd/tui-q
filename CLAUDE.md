@@ -64,7 +64,7 @@ into this repository.
 | `internal/ops` | operation runner behind the status bar |
 | `internal/prefs` | settings changed from inside the interface, saved per site |
 | `internal/editor` | the comment box and the editor of a description, slate editors behind the `Box` interface, and a picture drawn in a ticket, behind `Picture` |
-| `internal/drafts` | comments started and not sent, as Markdown, saved per site and ticket |
+| `internal/drafts` | comments started and not sent, as Markdown, saved per site and ticket, with the pictures pasted into them |
 | `internal/people` | people mentioned in sent comments, saved per site and offered after `@` |
 | `internal/attach` | files read from tickets, kept per site in the cache directory |
 | `internal/session` | the tickets open in the tabs of each running interface, kept per site in the cache directory for `tq tabs` |
@@ -105,6 +105,14 @@ into this repository.
   `CommentKinds` returns the kinds of comment the box lets the user pick from, taken
   from `comment_kinds` in the profile with `provider.PickKinds`, or none on a platform
   with one kind.
+- A platform that takes pictures with a comment implements `provider.PictureCommenter`.
+  The comment names each picture by its file name, and the provider stores the files,
+  puts its own names in the comment, and takes the files away again when the comment is
+  not added. slate reads the clipboard and `internal/drafts` keeps the file.
+  `Store.AddPicture` and `Store.Picture` are called from the editor's goroutines, so they
+  never touch the text the store holds. `Store.Picture` gives a file for a bare name in
+  the draft's own folder and for nothing else, since another program can write any name
+  into a draft. Remove a draft with `Store.Clear`, which takes its pictures too.
 - Every frame is a tree of Lip Gloss layers. Anything clickable is a layer with an ID;
   `internal/hit` reports gestures against those IDs. Give every layer an explicit `Z`:
   layers that share a z-order are drawn in no fixed order.

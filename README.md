@@ -53,6 +53,26 @@ and a blank `@` asks it nothing when the ticket or the file has someone to offer
 The box is a [slate](https://github.com/lawsmd/slate) editor. It needs Microsoft Edge or
 Chrome on the machine.
 
+### Pictures in a comment
+
+Copy a screenshot and press `ctrl+v` in the box. The picture goes on a line of its own
+and is drawn under it. Use `alt+v` in a terminal that sends nothing for `ctrl+v` when the
+clipboard holds a picture. When the clipboard holds text as well, the text is pasted.
+
+The picture is kept with the draft, so it is still there after `tq` is closed. Sending
+the comment stores it: Jira gets it as an attachment of the ticket, which the comment
+shows, and a local ticket gets a copy in `.tq/pictures`, which the comment names.
+Discarding the comment removes it. Azure DevOps takes no pictures from the box yet, and
+the status bar says so.
+
+In a Jira service project, look at a reply with a picture in the customer portal before
+relying on it: a customer may see less than the ticket shows.
+
+Reading the clipboard is tested on Windows. Linux needs `wl-paste` or `xclip`, and macOS
+uses `osascript`.
+
+### Other programs
+
 While the box is open, another program run by the same user can read and change the
 draft with `slate ls`, `slate read` and `slate edit`. Set `SLATE_LINK=0` to turn that off.
 

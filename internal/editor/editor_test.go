@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/lawsmd/tui-q/provider"
 )
 
@@ -60,6 +62,48 @@ func TestRealEditor(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Type != "doc" || len(doc.Content) != 2 {
 		t.Errorf("jira export = %s (%v)", out, err)
+	}
+}
+
+// TestRealEditorTakesAPicture puts no picture on the clipboard: it opens a
+// draft that names one, and pastes whatever the clipboard holds.
+func TestRealEditorTakesAPicture(t *testing.T) {
+	if os.Getenv("TQ_EDITOR_TEST") == "" {
+		t.Skip("set TQ_EDITOR_TEST=1 to open the real editor")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	asked := make(chan string, 8)
+	box, err := Open(Config{
+		Format: provider.CommentJira, Markdown: "See:\n![](kept.png)",
+		KeepPicture: func(string, []byte) (string, error) { return "pasted.png", nil },
+		PictureFile: func(name string) (string, bool) { asked <- name; return "", false },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer box.Close()
+	select {
+	case name := <-asked:
+		if name != "kept.png" {
+			t.Errorf("asked for %q", name)
+		}
+	case <-ctx.Done():
+		t.Fatal("the picture of the draft was not asked for")
+	}
+	if out, err := box.Export(ctx); err != nil || !strings.Contains(out, `"id":"kept.png"`) {
+		t.Errorf("export = %s, %v", out, err)
+	}
+	box.Update(tea.PasteMsg{})
+	switch msg := box.Changes()().(type) {
+	case Changed:
+		if !strings.Contains(box.Text(), "![](pasted.png)\n") {
+			t.Errorf("text = %q", box.Text())
+		}
+	case Failed:
+		if msg.Op != OpPaste {
+			t.Errorf("failed: %+v", msg)
+		}
 	}
 }
 

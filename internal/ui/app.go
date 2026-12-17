@@ -782,6 +782,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if c := m.composer; c != nil && c.box != nil && (msg.Box == nil || msg.Box == c.box) {
 			m.notice = "The comment box could not " + msg.Op + ": " + msg.Err.Error()
+			if msg.Op == editor.OpPaste {
+				m.notice = "Nothing was pasted: " + msg.Err.Error()
+			}
 			return m, c.box.Changes()
 		}
 

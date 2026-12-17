@@ -296,6 +296,25 @@ var mediaID = regexp.MustCompile(`/file/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0
 // mediaReaders is how many attachments are asked about at once.
 const mediaReaders = 4
 
+// findMedia asks for the ID the media store knows an attachment by and
+// remembers it. It is empty for an attachment that has none.
+func (p *Provider) findMedia(ctx context.Context, attachment string) (string, error) {
+	to, err := p.client.Location(ctx, "/rest/api/3/attachment/content/"+url.PathEscape(attachment))
+	if err != nil {
+		return "", err
+	}
+	id := ""
+	if u, err := url.Parse(to); err == nil {
+		if m := mediaID.FindStringSubmatch(u.Path); m != nil {
+			id = strings.ToLower(m[1])
+		}
+	}
+	p.mu.Lock()
+	p.media[attachment] = id
+	p.mu.Unlock()
+	return id, nil
+}
+
 // mediaIDs gives the attachments of an issue by the ID the media store
 // knows each by, which is how the description and the comments name the
 // files they show. Jira's list of attachments leaves that ID out. It is
@@ -324,19 +343,7 @@ func (p *Provider) mediaIDs(ctx context.Context, is issue) map[string]ticket.Att
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			to, err := p.client.Location(ctx, "/rest/api/3/attachment/content/"+url.PathEscape(a.ID))
-			if err != nil {
-				return
-			}
-			id := ""
-			if u, err := url.Parse(to); err == nil {
-				if m := mediaID.FindStringSubmatch(u.Path); m != nil {
-					id = strings.ToLower(m[1])
-				}
-			}
-			p.mu.Lock()
-			p.media[a.ID] = id
-			p.mu.Unlock()
+			_, _ = p.findMedia(ctx, a.ID)
 		}()
 	}
 	wg.Wait()
