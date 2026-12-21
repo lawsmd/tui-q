@@ -51,9 +51,8 @@ func newPictures(t *testing.T, w, h int, open func(*fakePicture) error) (*Model,
 	}
 	prof.Ticket.Pictures = true
 	pics := &[]*fakePicture{}
-	m := New(prof, fake.New(0), Options{
+	m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{
 		Ticket: fake.PictureTicket,
-		Files:  attach.Open(t.TempDir()),
 		OpenPicture: func(path, _ string) (editor.Picture, error) {
 			p := &fakePicture{path: path}
 			if open != nil {
@@ -162,6 +161,16 @@ func TestPictureIsCoveredByAMenuAndClosedWithItsTicket(t *testing.T) {
 	if got := p.got[len(p.got)-1]; got != (odd{}) {
 		t.Errorf("the picture was not passed a message of its own: last got %T", got)
 	}
+	m.picker = &picker{}
+	send(t, m, odd{})
+	if !p.covered {
+		t.Error("the picture draws under the tag box")
+	}
+	m.picker = nil
+	send(t, m, odd{})
+	if p.covered {
+		t.Error("the picture stays covered after the tag box closed")
+	}
 	// Another ticket takes the screen.
 	drain(t, m, m.jumpTo("DEMO-101"))
 	send(t, m, odd{})
@@ -190,8 +199,8 @@ func TestPictureThatCannotBeDrawnKeepsItsLine(t *testing.T) {
 	})
 	m.tabs[0].offset = 1000
 	send(t, m, odd{})
-	if tries != 1 || m.drawsPictures() {
-		t.Errorf("tries=%d drawsPictures=%v", tries, m.drawsPictures())
+	if tries != 1 || m.drawsPictures(m.sources[0]) {
+		t.Errorf("tries=%d drawsPictures=%v", tries, m.drawsPictures(m.sources[0]))
 	}
 }
 
@@ -201,9 +210,8 @@ func TestPicturesAreOffUnlessTheProfileAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 	opened := 0
-	m := New(prof, fake.New(0), Options{
+	m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{
 		Ticket: fake.PictureTicket,
-		Files:  attach.Open(t.TempDir()),
 		OpenPicture: func(string, string) (editor.Picture, error) {
 			opened++
 			return &fakePicture{}, nil

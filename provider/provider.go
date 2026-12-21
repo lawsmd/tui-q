@@ -125,6 +125,31 @@ type Commenter interface {
 	AddComment(ctx context.Context, id, kind, body string) error
 }
 
+// PictureCommenter is a Commenter that takes pictures with a comment. The
+// comment box lets the user paste a picture only for a provider that
+// implements it.
+type PictureCommenter interface {
+	Commenter
+	// AddPictureComment is AddComment for a body that can show pictures. The
+	// body names each picture by its Name: in Markdown as the address of an
+	// image, and in CommentJira as the id of a media node. The provider
+	// stores the files on the platform and puts what the platform calls them
+	// in place of the names. When the comment is not added it takes the
+	// files away again. It names each request to report before making it.
+	AddPictureComment(ctx context.Context, report func(string), id, kind, body string, pictures []NewPicture) error
+}
+
+// NewPicture is a picture to be sent to a platform.
+type NewPicture struct {
+	// Name is a file name with an extension, made of characters that need no
+	// escape in a URL.
+	Name string
+	// MIME is the media type, such as "image/png".
+	MIME string
+	// Path is the file on this machine.
+	Path string
+}
+
 // Mentioner is a Provider whose search for people to mention in a comment
 // differs from Users. The comment box asks Users where a provider does not
 // implement it.
@@ -154,6 +179,37 @@ type Finder interface {
 	// tickets. Each ticket has its ID, Key and Title, and may have its
 	// Status and Type: none is loaded in full.
 	Find(ctx context.Context, id, field, query string) ([]ticket.Ticket, error)
+}
+
+// Creator is a Provider that can make a ticket. The interface offers a
+// control for a new ticket on the queues of a provider that implements it.
+type Creator interface {
+	// NewFields returns the fields a new ticket is asked for, in the
+	// order to ask them, and the values to start them at. A field with
+	// Required set must be given.
+	NewFields(ctx context.Context) (specs []ticket.FieldSpec, defaults map[string]ticket.Value, err error)
+	// Create makes a ticket from values, keyed by the Name of each field
+	// NewFields returned. The ticket it returns has its ID and Key at
+	// least.
+	Create(ctx context.Context, values map[string]ticket.Value) (ticket.Ticket, error)
+}
+
+// Watcher is a Provider whose tickets other programs change while the
+// interface shows them, and which can tell cheaply that they have. The
+// interface asks on a timer and reads its queues again when the answer
+// differs from the last.
+type Watcher interface {
+	// Stamp returns a value that differs once any ticket has been made,
+	// changed or removed since the last call, whoever did it.
+	Stamp(ctx context.Context) (string, error)
+}
+
+// Owner is a Provider that can tell, without the network, that a key,
+// number or link names one of its own tickets. With more than one
+// provider in an interface, a provider that owns what was typed is asked
+// to Resolve it before any other.
+type Owner interface {
+	Owns(input string) bool
 }
 
 // AttachmentReader is a Provider that can read the files on a ticket. The

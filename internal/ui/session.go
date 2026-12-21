@@ -19,7 +19,7 @@ func (m *Model) syncSession() tea.Cmd {
 	tabs := make([]session.Tab, len(m.tabs))
 	for i, tab := range m.tabs {
 		t := tab.t
-		tabs[i] = session.Tab{Key: t.Key, Status: t.Status, Title: t.Title, Shown: i == m.activeTab}
+		tabs[i] = session.Tab{Key: tab.src.ref(t), Status: t.Status, Title: t.Title, Shown: i == m.activeTab}
 		for _, l := range t.Links {
 			tabs[i].Links = append(tabs[i].Links, session.Link{Relation: relationOf(l), Key: l.Key, Status: l.Status})
 		}
@@ -43,7 +43,7 @@ func (m *Model) sessionCurrent() bool {
 	}
 	for i, tab := range m.tabs {
 		t, sent := &tab.t, &m.sessionSent[i]
-		if sent.Key != t.Key || sent.Status != t.Status || sent.Title != t.Title ||
+		if sent.Key != tab.src.ref(*t) || sent.Status != t.Status || sent.Title != t.Title ||
 			sent.Shown != (i == m.activeTab) || len(sent.Links) != len(t.Links) {
 			return false
 		}

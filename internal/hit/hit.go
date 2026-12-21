@@ -53,6 +53,9 @@ type Tracker struct {
 	x, y     int
 }
 
+// Pressed reports whether the left button is down.
+func (t *Tracker) Pressed() bool { return t.pressed }
+
 // Dragging reports whether a drag is in progress.
 func (t *Tracker) Dragging() bool { return t.dragging }
 

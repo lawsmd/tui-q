@@ -208,7 +208,7 @@ func (p *Provider) SearchPage(ctx context.Context, query, cursor string, limit i
 // its links to other issues, and the fields of its edit screen.
 func (p *Provider) Get(ctx context.Context, id string) (ticket.Ticket, error) {
 	path := "/rest/api/3/issue/" + url.PathEscape(id) +
-		"?expand=editmeta&fields=" + url.QueryEscape(strings.Join(p.fieldIDs("description", "comment", "attachment", "issuelinks"), ","))
+		"?expand=editmeta&fields=" + url.QueryEscape(strings.Join(p.fieldIDs("description", "comment", "attachment", "issuelinks", "reporter"), ","))
 	var is issue
 	if err := p.client.Do(ctx, http.MethodGet, path, nil, &is); err != nil {
 		return ticket.Ticket{}, err
@@ -296,6 +296,25 @@ var mediaID = regexp.MustCompile(`/file/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0
 // mediaReaders is how many attachments are asked about at once.
 const mediaReaders = 4
 
+// findMedia asks for the ID the media store knows an attachment by and
+// remembers it. It is empty for an attachment that has none.
+func (p *Provider) findMedia(ctx context.Context, attachment string) (string, error) {
+	to, err := p.client.Location(ctx, "/rest/api/3/attachment/content/"+url.PathEscape(attachment))
+	if err != nil {
+		return "", err
+	}
+	id := ""
+	if u, err := url.Parse(to); err == nil {
+		if m := mediaID.FindStringSubmatch(u.Path); m != nil {
+			id = strings.ToLower(m[1])
+		}
+	}
+	p.mu.Lock()
+	p.media[attachment] = id
+	p.mu.Unlock()
+	return id, nil
+}
+
 // mediaIDs gives the attachments of an issue by the ID the media store
 // knows each by, which is how the description and the comments name the
 // files they show. Jira's list of attachments leaves that ID out. It is
@@ -324,19 +343,7 @@ func (p *Provider) mediaIDs(ctx context.Context, is issue) map[string]ticket.Att
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			to, err := p.client.Location(ctx, "/rest/api/3/attachment/content/"+url.PathEscape(a.ID))
-			if err != nil {
-				return
-			}
-			id := ""
-			if u, err := url.Parse(to); err == nil {
-				if m := mediaID.FindStringSubmatch(u.Path); m != nil {
-					id = strings.ToLower(m[1])
-				}
-			}
-			p.mu.Lock()
-			p.media[a.ID] = id
-			p.mu.Unlock()
+			_, _ = p.findMedia(ctx, a.ID)
 		}()
 	}
 	wg.Wait()
@@ -577,35 +584,68 @@ func (p *Provider) toTicket(is issue, byMedia map[string]ticket.Attachment) tick
 			t.Fields[name] = decode(raw)
 		}
 	}
-	if raw, ok := f["comment"]; ok {
-		var block struct {
-			Comments []struct {
-				Author struct {
-					DisplayName string `json:"displayName"`
-				} `json:"author"`
-				Created json.RawMessage `json:"created"`
-				Body    json.RawMessage `json:"body"`
-				// Public is false on an internal note of a service
-				// project, and absent outside one.
-				Public *bool `json:"jsdPublic"`
-			} `json:"comments"`
-		}
-		if json.Unmarshal(raw, &block) == nil {
-			for _, c := range block.Comments {
-				kind := ""
-				if c.Public != nil && !*c.Public {
-					kind = "internal"
-				}
-				t.Comments = append(t.Comments, ticket.Comment{
-					Author:  c.Author.DisplayName,
-					Created: parseTime(c.Created),
-					Body:    adfToMarkdown(c.Body, shown),
-					Kind:    kind,
-				})
+	var block struct {
+		Comments []struct {
+			Author  account         `json:"author"`
+			Created json.RawMessage `json:"created"`
+			Body    json.RawMessage `json:"body"`
+			// Public is false on an internal note of a service
+			// project, and absent outside one.
+			Public *bool `json:"jsdPublic"`
+		} `json:"comments"`
+	}
+	if raw, ok := f["comment"]; ok && json.Unmarshal(raw, &block) == nil {
+		for _, c := range block.Comments {
+			kind := ""
+			if c.Public != nil && !*c.Public {
+				kind = "internal"
 			}
+			t.Comments = append(t.Comments, ticket.Comment{
+				Author:  c.Author.Name,
+				Created: parseTime(c.Created),
+				Body:    adfToMarkdown(c.Body, shown),
+				Kind:    kind,
+			})
+		}
+	}
+	// The people of the issue, for the mentions of the comment box.
+	comments := block.Comments
+	for i := len(comments) - 1; i >= 0; i-- {
+		t.AddPerson(comments[i].Author.user())
+	}
+	for _, name := range []string{"assignee", "reporter"} {
+		var a account
+		if json.Unmarshal(f[name], &a) == nil {
+			t.AddPerson(a.user())
+		}
+	}
+	for _, u := range adfMentions(f["description"]) {
+		t.AddPerson(u)
+	}
+	for i := len(comments) - 1; i >= 0; i-- {
+		for _, u := range adfMentions(comments[i].Body) {
+			t.AddPerson(u)
 		}
 	}
 	return t
+}
+
+// account is a Jira user as an issue names one. Apps and closed accounts
+// are not people to mention.
+type account struct {
+	ID     string `json:"accountId"`
+	Name   string `json:"displayName"`
+	Type   string `json:"accountType"`
+	Active *bool  `json:"active"`
+}
+
+// user returns the account as a person, or no one for an app or a closed
+// account.
+func (a account) user() ticket.User {
+	if (a.Type != "" && a.Type != "atlassian") || (a.Active != nil && !*a.Active) {
+		return ticket.User{}
+	}
+	return ticket.User{ID: a.ID, Name: a.Name}
 }
 
 // decode turns any Jira field value into a Value. Jira fields come as

@@ -48,9 +48,12 @@ const (
 	idTabClose  = "tabx"
 	idRow       = "row"
 	idRefresh   = "refresh"
-	idStatus    = "status"
-	idOpen      = "open"
-	idCopyLink  = "copylink"
+	idQuit      = "quit"
+	// idNew is the button that makes a ticket in the queue on screen.
+	idNew      = "new"
+	idStatus   = "status"
+	idOpen     = "open"
+	idCopyLink = "copylink"
 	// idRowLink is the copy-link button at the left end of a table row.
 	idRowLink    = "rowlink"
 	idMore       = "more"
@@ -87,6 +90,9 @@ const (
 	idFile = "file"
 	// idCommentOrder is the control that turns the order of comments round.
 	idCommentOrder = "commentorder"
+	// idPart is a switch between the description of a ticket and the rest
+	// of it, where the description is edited in place.
+	idPart = "part"
 	// idCommentCopy is the copy control on the border of a comment.
 	idCommentCopy = "commentcopy"
 	// idComment is the line of the comment box, and the two after it are
@@ -121,26 +127,39 @@ func splitID(id string) (kind string, n int) {
 type queueLoadedMsg struct {
 	index, seq int
 	tickets    []ticket.Ticket
+	// quiet says the read followed a change made outside the interface,
+	// and nobody is waiting on it.
+	quiet bool
 }
 
 // bucketLoadedMsg carries one page of a bucket that has its own query.
 type bucketLoadedMsg struct {
 	queue, bucket, seq, page int
 	result                   provider.Page
+	quiet                    bool
 }
 
 // ticketLoadedMsg carries one ticket loaded in full and the moves open to
 // it.
 type ticketLoadedMsg struct {
+	src *source
 	t   ticket.Ticket
 	trs []ticket.Transition
+	// quiet says the read followed a change made outside the interface.
+	quiet bool
 }
 
 // meMsg carries the user the credentials belong to, and labelsMsg the
 // platform's names for the profile's fields.
 type (
-	meMsg     struct{ me ticket.User }
-	labelsMsg struct{ labels map[string]string }
+	meMsg struct {
+		src *source
+		me  ticket.User
+	}
+	labelsMsg struct {
+		src    *source
+		labels map[string]string
+	}
 )
 
 // browserOpenedMsg reports that the browser was started.
@@ -148,25 +167,17 @@ type browserOpenedMsg struct{}
 
 // Model is the whole application state.
 type Model struct {
-	prof   *profile.Profile
-	prov   provider.Provider
-	styles Styles
+	// sources are the platforms the interface shows tickets from. Each
+	// queue and each open ticket belongs to one of them.
+	sources []*source
+	styles  Styles
 	// hover is the ID of the layer the mouse is over, or "" while that is
 	// not shown: see under. px, py is the cell the mouse was last reported
 	// at, and pointed whether it has been reported at all.
 	hover   string
 	px, py  int
 	pointed bool
-	// prefs are the settings changed from inside the interface.
-	prefs *prefs.Store
-	// actions are the instance's own actions on a ticket.
-	actions []ext.Action
-	// sections are the instance's own sections of the ticket sidebar.
-	sections []ext.Section
-	// fields are the instance's own fields of the ticket sidebar.
-	fields []ext.Fields
-
-	w, h int
+	w, h    int
 
 	queues      []*queue
 	activeQueue int
@@ -175,18 +186,14 @@ type Model struct {
 	activeTab int
 	// only is the ID of the one ticket the program was started to show, or
 	// empty. With it set no queue is loaded or drawn, and nothing leads
-	// away from the ticket.
-	only string
+	// away from the ticket. onlySrc is the source it belongs to.
+	only    string
+	onlySrc *source
 
 	ops      *ops.Runner
 	mouse    hit.Tracker
 	spin     spinner.Model
 	spinning bool
-
-	// me is the user the credentials belong to, once it is known.
-	me ticket.User
-	// labels are the platform's names for the profile's fields.
-	labels map[string]string
 
 	// menu is the open menu, form the open form, and drag the card being
 	// carried. All are nil most of the time.
@@ -207,33 +214,34 @@ type Model struct {
 	// link, and jumping says it has the keyboard.
 	jump    textinput.Model
 	jumping bool
-	// composer is the comment box of the ticket on screen, or nil. drafts
-	// holds the comments started and not sent, openEditor makes the box
-	// one is written in, and warm gets the editor ready ahead of the first
-	// box. noEditor is why the last box did not open, or empty: no other
-	// is opened until the user asks for one.
+	// composer is the comment box of the ticket on screen, or nil.
+	// openEditor makes the box one is written in, and warm gets the editor
+	// ready ahead of the first box. noEditor is why the last box did not
+	// open, or empty: no other is opened until the user asks for one.
 	composer *composer
+	// body is the editor of the description on screen, or nil, and saves
+	// holds each description touched in one as the user last had it
+	// (body.go). noBody is why the last editor did not open, or empty:
+	// descriptions are shown as text until the user asks for it again.
+	body   *bodyBox
+	saves  map[saveKey]*bodySave
+	noBody string
 	// retired is closed once every comment box that left the screen has
 	// closed, or is nil when none has. Boxes close off the UI goroutine.
-	retired chan struct{}
-	// kinds holds, per ticket, the kind of comment picked for it where
-	// that is not the first the provider lists.
-	kinds    map[string]string
-	noEditor string
-	drafts   *drafts.Store
-	// people holds the people mentioned in comments sent before.
-	people     *people.Store
+	retired    chan struct{}
+	noEditor   string
 	openEditor func(editor.Config) (editor.Box, error)
 	warm       func()
-	// files keeps the attachments read from tickets, and openFile hands
-	// one of them to the program for its type.
-	files    *attach.Store
+	// openFile hands an attachment read from a ticket to the program for
+	// its type.
 	openFile func(path string) error
 	// pics are the pictures of the ticket on screen that are drawn in its
-	// view, by attachment ID, and picsOf is that ticket. openPicture makes
-	// a picture ready to draw, and noPictures is why none can be, or empty.
+	// view, by attachment ID, and picsOf is that ticket, of the source
+	// picsSrc. openPicture makes a picture ready to draw, and noPictures
+	// is why none can be, or empty.
 	pics        map[string]*picture
 	picsOf      string
+	picsSrc     *source
 	openPicture func(path, background string) (editor.Picture, error)
 	noPictures  string
 	// undo puts the screen back when the running write fails.
@@ -262,26 +270,23 @@ type Model struct {
 	session     *session.Writer
 	sessionSent []session.Tab
 	sessionN    int
+
+	// poll is how often the sources are asked whether their tickets have
+	// changed outside the interface, or zero for never.
+	poll time.Duration
 }
 
-// Options are the parts of the model that an instance or a machine
-// supplies. The zero value is a model with no saved settings.
-type Options struct {
+// Source is one platform the interface is started with: a profile, the
+// provider that serves it, and what is kept for its site on this machine.
+type Source struct {
+	// Name tells the queues of this source from another's that have the
+	// same name. It may be empty when the interface has one source.
+	Name     string
+	Profile  *profile.Profile
+	Provider provider.Provider
 	// Prefs holds the settings changed from inside the interface. When it
 	// is nil they last until the program exits.
 	Prefs *prefs.Store
-	// Actions are the instance's own actions on a ticket.
-	Actions []ext.Action
-	// Sections are the instance's own sections at the top of the ticket
-	// sidebar.
-	Sections []ext.Section
-	// Fields are the instance's own fields under the profile's fields in
-	// the ticket sidebar.
-	Fields []ext.Fields
-	// Ticket is the ID of one ticket to start on. When it is set the
-	// interface loads no queue: it shows that ticket, and the tickets
-	// opened from it or from the jump box, each in a tab.
-	Ticket string
 	// Drafts holds the comments started and not sent. When it is nil they
 	// last until the program exits.
 	Drafts *drafts.Store
@@ -291,6 +296,28 @@ type Options struct {
 	// Files keeps the attachments read from tickets. When it is nil no
 	// attachment can be opened.
 	Files *attach.Store
+	// Actions are the instance's own actions on a ticket of this source.
+	Actions []ext.Action
+	// Sections are the instance's own sections at the top of the ticket
+	// sidebar.
+	Sections []ext.Section
+	// Fields are the instance's own fields under the profile's fields in
+	// the ticket sidebar.
+	Fields []ext.Fields
+	// Ref names a ticket of this source to another program, where its
+	// key alone would not say which ticket is meant. When it is nil the
+	// key is the name.
+	Ref func(ticket.Ticket) string
+}
+
+// Options are the parts of the model that do not belong to one source.
+type Options struct {
+	// Ticket is the ID of one ticket to start on, and TicketSource the
+	// place of its source among the sources. When Ticket is set the
+	// interface loads no queue: it shows that ticket, and the tickets
+	// opened from it or from the jump box, each in a tab.
+	Ticket       string
+	TicketSource int
 	// OpenEditor makes the box a comment is written in. When it is nil, or
 	// the provider cannot add comments, the interface offers no comment
 	// box.
@@ -305,32 +332,15 @@ type Options struct {
 	// Session is told which tickets are open in tabs, for "tq tabs" to
 	// print from another process. When it is nil nothing is told.
 	Session *session.Writer
+	// Poll is how often a provider whose tickets other programs change
+	// (provider.Watcher) is asked whether they have. Zero means never.
+	Poll time.Duration
 }
 
-// New builds the model for a profile and its provider.
-func New(prof *profile.Profile, prov provider.Provider, opts Options) *Model {
-	if opts.Prefs == nil {
-		opts.Prefs = prefs.Open("")
-	}
-	if opts.Drafts == nil {
-		opts.Drafts = drafts.Open("")
-	}
-	if opts.People == nil {
-		opts.People = people.Open("")
-	}
-	if opts.Files == nil {
-		opts.Files = attach.Open("")
-	}
+// New builds the model for one source or more. The queues of the sources
+// are its queue tabs, in the order the sources are given.
+func New(sources []Source, opts Options) *Model {
 	m := &Model{
-		people:      opts.People,
-		prof:        prof,
-		prov:        prov,
-		prefs:       opts.Prefs,
-		actions:     opts.Actions,
-		sections:    opts.Sections,
-		fields:      opts.Fields,
-		drafts:      opts.Drafts,
-		files:       opts.Files,
 		openFile:    browser.OpenFile,
 		openEditor:  opts.OpenEditor,
 		openPicture: opts.OpenPicture,
@@ -339,48 +349,107 @@ func New(prof *profile.Profile, prov provider.Provider, opts Options) *Model {
 		styles:      DefaultStyles(),
 		activeTab:   -1,
 		only:        opts.Ticket,
+		poll:        opts.Poll,
 		ops:         ops.New(),
 		spin:        spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 	}
 	m.jump = newJump(m.styles)
-	_, recent := prov.(provider.RecentReader)
-	for i := range prof.Queues {
+	for _, s := range sources {
+		src := &source{
+			name:     s.Name,
+			prof:     s.Profile,
+			prov:     s.Provider,
+			prefs:    s.Prefs,
+			drafts:   s.Drafts,
+			people:   s.People,
+			files:    s.Files,
+			actions:  s.Actions,
+			sections: s.Sections,
+			fields:   s.Fields,
+			ref:      s.Ref,
+		}
+		if src.prefs == nil {
+			src.prefs = prefs.Open("")
+		}
+		if src.drafts == nil {
+			src.drafts = drafts.Open("")
+		}
+		if src.people == nil {
+			src.people = people.Open("")
+		}
+		if src.files == nil {
+			src.files = attach.Open("")
+		}
+		if src.ref == nil {
+			src.ref = func(t ticket.Ticket) string { return t.Key }
+		}
+		m.sources = append(m.sources, src)
+		m.addQueues(src)
+	}
+	m.onlySrc = m.sources[clamp(opts.TicketSource, 0, len(m.sources)-1)]
+	m.nameQueues()
+	return m
+}
+
+// addQueues gives the model the queues of a source's profile.
+func (m *Model) addQueues(src *source) {
+	queue := func(i int) *queue {
+		return &queue{src: src, cfg: &src.prof.Queues[i], loads: map[int]bool{}, newest: map[int]int{}}
+	}
+	before := len(m.queues)
+	_, recent := src.prov.(provider.RecentReader)
+	for i := range src.prof.Queues {
 		// A platform that cannot read history has no recent queue.
-		if prof.Queues[i].Recent && !recent {
+		if src.prof.Queues[i].Recent && !recent {
 			continue
 		}
-		m.queues = append(m.queues, &queue{cfg: &prof.Queues[i], loads: map[int]bool{}, newest: map[int]int{}})
+		m.queues = append(m.queues, queue(i))
 	}
-	if len(m.queues) == 0 {
+	if len(m.queues) == before {
 		// Every queue is a recent one: show the first, which says why it
 		// cannot load.
-		m.queues = append(m.queues, &queue{cfg: &prof.Queues[0], loads: map[int]bool{}, newest: map[int]int{}})
+		m.queues = append(m.queues, queue(0))
 	}
-	return m
+}
+
+// nameQueues gives each queue the name on its tab: its own, with the name
+// of its source after it where a queue of another source has the same.
+func (m *Model) nameQueues() {
+	for _, q := range m.queues {
+		q.name = q.cfg.Name
+		for _, other := range m.queues {
+			if other.src != q.src && q.src.name != "" && strings.EqualFold(other.cfg.Name, q.cfg.Name) {
+				q.name = q.cfg.Name + ", " + q.src.name
+			}
+		}
+	}
 }
 
 // Init loads every queue, the user's own account, and the platform's
 // names for the profile's fields. Started on one ticket, it loads that
 // ticket in place of the queues.
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{
-		m.start("Loading the account", ops.Background, func(ctx context.Context) (tea.Msg, error) {
-			me, err := m.prov.Me(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("account: %w", err)
-			}
-			return meMsg{me: me}, nil
-		}),
-		m.start("Loading field names", ops.Background, func(ctx context.Context) (tea.Msg, error) {
-			labels, err := m.prov.FieldLabels(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("field names: %w", err)
-			}
-			return labelsMsg{labels: labels}, nil
-		}),
+	var cmds []tea.Cmd
+	for _, src := range m.sources {
+		cmds = append(cmds,
+			m.start("Loading the account", ops.Background, func(ctx context.Context) (tea.Msg, error) {
+				me, err := src.prov.Me(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("account: %w", err)
+				}
+				return meMsg{src: src, me: me}, nil
+			}),
+			m.start("Loading field names", ops.Background, func(ctx context.Context) (tea.Msg, error) {
+				labels, err := src.prov.FieldLabels(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("field names: %w", err)
+				}
+				return labelsMsg{src: src, labels: labels}, nil
+			}))
 	}
+	cmds = append(cmds, m.pollTick())
 	if m.only != "" {
-		return tea.Batch(append(cmds, m.loadByID(m.only))...)
+		return tea.Batch(append(cmds, m.loadByID(m.onlySrc, m.only))...)
 	}
 	return tea.Batch(append(cmds, m.reloadQueues())...)
 }
@@ -394,16 +463,15 @@ func (m *Model) reloadQueues() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// label is the heading for a field: the profile's label when it gives
-// one, then the platform's name for the field, then the field name.
-func (m *Model) label(name string) string {
-	if f, ok := m.prof.Fields[name]; ok && f.Label != "" {
-		return f.Label
+// reloadQueuesOf loads the queues of one source again.
+func (m *Model) reloadQueuesOf(src *source) tea.Cmd {
+	var cmds []tea.Cmd
+	for i, q := range m.queues {
+		if q.src == src {
+			cmds = append(cmds, m.loadQueue(i))
+		}
 	}
-	if l := m.labels[name]; l != "" {
-		return l
-	}
-	return m.prof.Label(name)
+	return tea.Batch(cmds...)
 }
 
 // start runs a provider call through the operation runner and keeps the
@@ -425,35 +493,57 @@ func (m *Model) spinWith(cmd tea.Cmd) tea.Cmd {
 
 // loadQueue runs the query of a queue, and loads the page on screen of
 // each bucket that has a query of its own.
-func (m *Model) loadQueue(i int) tea.Cmd {
+func (m *Model) loadQueue(i int) tea.Cmd { return m.readQueue(i, false) }
+
+// readQueue is loadQueue. A quiet read is one nobody asked for, made after
+// the tickets changed outside the interface: the status bar does not name
+// it, and the queue stays as it is drawn, and takes input, until the
+// answer comes.
+func (m *Model) readQueue(i int, quiet bool) tea.Cmd {
 	q := m.queues[i]
-	q.loading = true
+	src := q.src
+	if !quiet {
+		q.loading = true
+	}
 	var cmds []tea.Cmd
 	if !q.cfg.OwnQueries() {
 		cfg := q.cfg
 		seq := q.reading(fromQueue)
-		cmds = append(cmds, m.start("Loading "+q.cfg.Name, ops.Background, func(ctx context.Context) (tea.Msg, error) {
-			tickets, err := arrange.Own(ctx, m.prov, cfg)
+		cmds = append(cmds, m.startRead(q, quiet, "Loading "+q.cfg.Name, func(ctx context.Context) (tea.Msg, error) {
+			tickets, err := arrange.Own(ctx, src.prov, cfg)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", q.cfg.Name, err)
 			}
-			return queueLoadedMsg{index: i, seq: seq, tickets: tickets}, nil
+			return queueLoadedMsg{index: i, seq: seq, tickets: tickets, quiet: quiet}, nil
 		}))
-		q.loads[m.ops.Last()] = true
 	}
 	for j, b := range q.cfg.Buckets {
 		if b.Query != "" {
-			cmds = append(cmds, m.loadBucket(i, j, q.page(j).page))
+			cmds = append(cmds, m.readBucket(i, j, q.page(j).page, quiet))
 		}
 	}
 	return tea.Batch(cmds...)
 }
 
+// startRead starts a read of a queue. One that is not quiet is one the
+// queue waits on: the queue refuses input until it ends.
+func (m *Model) startRead(q *queue, quiet bool, label string, fn ops.Func) tea.Cmd {
+	if quiet {
+		return m.ops.Start(label, ops.Quiet, fn)
+	}
+	cmd := m.start(label, ops.Background, fn)
+	q.loads[m.ops.Last()] = true
+	return cmd
+}
+
 // loadBucket loads one page of a bucket that has its own query. A page
 // past the first that comes back empty or is refused, as it may be after
 // a change to the tickets, is answered with the first page.
-func (m *Model) loadBucket(i, j, page int) tea.Cmd {
+func (m *Model) loadBucket(i, j, page int) tea.Cmd { return m.readBucket(i, j, page, false) }
+
+func (m *Model) readBucket(i, j, page int, quiet bool) tea.Cmd {
 	q := m.queues[i]
+	src := q.src
 	b := q.cfg.Buckets[j]
 	st := q.page(j)
 	if page < 0 || page >= len(st.cursors) {
@@ -466,19 +556,17 @@ func (m *Model) loadBucket(i, j, page int) tea.Cmd {
 		label = fmt.Sprintf("%s, page %d", label, page+1)
 	}
 	seq := q.reading(j)
-	cmd := m.start(label, ops.Background, func(ctx context.Context) (tea.Msg, error) {
-		result, err := m.prov.SearchPage(ctx, b.Query, cursor, b.PageSize)
+	return m.startRead(q, quiet, label, func(ctx context.Context) (tea.Msg, error) {
+		result, err := src.prov.SearchPage(ctx, b.Query, cursor, b.PageSize)
 		if page > 0 && (err != nil || len(result.Tickets) == 0) {
 			page = 0
-			result, err = m.prov.SearchPage(ctx, b.Query, "", b.PageSize)
+			result, err = src.prov.SearchPage(ctx, b.Query, "", b.PageSize)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", b.Name, err)
 		}
-		return bucketLoadedMsg{queue: i, bucket: j, seq: seq, page: page, result: result}, nil
+		return bucketLoadedMsg{queue: i, bucket: j, seq: seq, page: page, result: result, quiet: quiet}, nil
 	})
-	q.loads[m.ops.Last()] = true
-	return cmd
 }
 
 // turnPage shows the page before or after the one a bucket is on. A
@@ -502,26 +590,26 @@ func (m *Model) turnPage(j, by int) tea.Cmd {
 
 // openTicket shows a ticket in a tab, adding the tab when the ticket is not
 // already open, and loads the full ticket.
-func (m *Model) openTicket(t ticket.Ticket) tea.Cmd {
-	m.warmEditor()
+func (m *Model) openTicket(src *source, t ticket.Ticket) tea.Cmd {
+	m.warmEditor(src)
 	for i, tab := range m.tabs {
-		if tab.t.ID == t.ID {
+		if tab.is(src, t.ID) {
 			m.activeTab = i
 			return nil
 		}
 	}
-	m.tabs = append(m.tabs, &ticketTab{t: t, loading: true})
+	m.tabs = append(m.tabs, &ticketTab{src: src, t: t, loading: true})
 	m.activeTab = len(m.tabs) - 1
-	return m.loadTicket(t.ID, t.Key)
+	return m.loadTicket(src, t.ID, t.Key)
 }
 
-func (m *Model) loadTicket(id, key string) tea.Cmd {
+func (m *Model) loadTicket(src *source, id, key string) tea.Cmd {
 	return m.start("Loading "+key, ops.Wait, func(ctx context.Context) (tea.Msg, error) {
-		t, trs, err := m.read(ctx, id)
+		t, trs, err := m.read(src, ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
-		return ticketLoadedMsg{t: t, trs: trs}, nil
+		return ticketLoadedMsg{src: src, t: t, trs: trs}, nil
 	})
 }
 
@@ -529,22 +617,22 @@ func (m *Model) loadTicket(id, key string) tea.Cmd {
 // Markdown for the frame that will show it. It runs inside a command. A
 // platform that reads the two together does so (provider.Loader). On any
 // other, the moves are read after the ticket.
-func (m *Model) read(ctx context.Context, id string) (ticket.Ticket, []ticket.Transition, error) {
+func (m *Model) read(src *source, ctx context.Context, id string) (ticket.Ticket, []ticket.Transition, error) {
 	var (
 		t   ticket.Ticket
 		trs []ticket.Transition
 		err error
 	)
-	if l, ok := m.prov.(provider.Loader); ok {
+	if l, ok := src.prov.(provider.Loader); ok {
 		t, trs, err = l.Load(ctx, id)
-	} else if t, err = m.prov.Get(ctx, id); err == nil {
+	} else if t, err = src.prov.Get(ctx, id); err == nil {
 		// A ticket with no moves open is still worth showing.
-		trs, _ = m.prov.Transitions(ctx, t.ID)
+		trs, _ = src.prov.Transitions(ctx, t.ID)
 	}
 	if err != nil {
 		return ticket.Ticket{}, nil, err
 	}
-	m.prewarm(t)
+	m.prewarm(src, t)
 	return t, trs, nil
 }
 
@@ -590,22 +678,22 @@ func (m *Model) openURL(t ticket.Ticket) tea.Cmd {
 // provider reads attachments, and this one is a picture. Any other kind of
 // file is left to the platform's own page, since opening it here would
 // hand a file from a ticket to whatever program its type starts.
-func (m *Model) canOpen(t ticket.Ticket, id string) bool {
+func (m *Model) canOpen(src *source, t ticket.Ticket, id string) bool {
 	a, ok := t.Attachment(id)
-	_, reads := m.prov.(provider.AttachmentReader)
+	_, reads := src.prov.(provider.AttachmentReader)
 	return ok && reads && a.Image()
 }
 
 // openAttachment shows a picture attached to a ticket in the program the
 // machine opens pictures with. The file is read from the platform the
 // first time and from the store after that.
-func (m *Model) openAttachment(t ticket.Ticket, id string) tea.Cmd {
-	if !m.canOpen(t, id) {
+func (m *Model) openAttachment(src *source, t ticket.Ticket, id string) tea.Cmd {
+	if !m.canOpen(src, t, id) {
 		return nil
 	}
 	a, _ := t.Attachment(id)
 	return m.start("Opening "+a.Name, ops.Wait, func(ctx context.Context) (tea.Msg, error) {
-		path, err := m.attachmentFile(ctx, a)
+		path, err := m.attachmentFile(src, ctx, a)
 		if err != nil {
 			return nil, err
 		}
@@ -635,9 +723,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.hover = hover
 		return m, nil
 	}
+	// The check for tickets changed outside the interface draws nothing
+	// either, and comes round every few seconds for as long as the
+	// program runs.
+	if cmd, ok := m.polled(msg); ok {
+		m.still = true
+		return m, cmd
+	}
 	m.still, m.fresh = false, false
 	_, cmd := m.update(msg)
-	return m, tea.Batch(cmd, m.syncComposer(), m.syncPictures(), m.syncSession())
+	return m, tea.Batch(cmd, m.syncEditors(), m.syncPictures(), m.syncSession())
 }
 
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -645,20 +740,51 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.sizeForm()
-		return m, tea.Batch(m.composerPass(msg), m.picturePass(msg))
+		return m, tea.Batch(m.composerPass(msg), m.bodyPass(msg), m.picturePass(msg))
 
 	case composerOpenedMsg:
 		return m, m.composerOpened(msg)
+
+	case bodyOpenedMsg:
+		return m, m.bodyOpened(msg)
+
+	case bodySaveMsg:
+		if s := m.saves[msg.key]; s != nil && s.n == msg.n {
+			return m, m.writeBody(msg.key)
+		}
+
+	case bodySavedMsg:
+		return m, m.bodySaved(msg)
+
+	case bodySetMsg:
+		if msg.err != nil {
+			m.notice = "The description of " + msg.key + " changed outside tq, and the editor could not take the change: " + msg.err.Error()
+		}
 
 	case pictureOpenedMsg:
 		return m, m.pictureOpened(msg)
 
 	case editor.Changed:
-		return m, m.composerChanged()
+		if cmd, ok := m.bodyChanged(msg); ok {
+			return m, cmd
+		}
+		return m, m.composerChanged(msg)
+
+	case editor.Unshown:
+		if !m.bodyUnshown(msg) {
+			m.composerUnshown(msg)
+		}
 
 	case editor.Failed:
-		if c := m.composer; c != nil && c.box != nil {
+		if b := m.body; b != nil && b.box != nil && msg.Box == b.box {
+			m.notice = "The editor of the description could not " + msg.Op + ": " + msg.Err.Error()
+			return m, b.box.Changes()
+		}
+		if c := m.composer; c != nil && c.box != nil && (msg.Box == nil || msg.Box == c.box) {
 			m.notice = "The comment box could not " + msg.Op + ": " + msg.Err.Error()
+			if msg.Op == editor.OpPaste {
+				m.notice = "Nothing was pasted: " + msg.Err.Error()
+			}
 			return m, c.box.Changes()
 		}
 
@@ -708,6 +834,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if q.stale(fromQueue, msg.seq) {
 			return m, nil
 		}
+		if msg.quiet && m.held() {
+			q.src.unread = true
+			return m, nil
+		}
 		q.setSource(fromQueue, msg.tickets)
 		q.loading = false
 		q.loadedAt = time.Now()
@@ -715,6 +845,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bucketLoadedMsg:
 		q := m.queues[msg.queue]
 		if q.stale(msg.bucket, msg.seq) {
+			return m, nil
+		}
+		if msg.quiet && m.held() {
+			q.src.unread = true
 			return m, nil
 		}
 		st := q.page(msg.bucket)
@@ -729,33 +863,43 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		q.loadedAt = time.Now()
 
 	case ticketLoadedMsg:
+		src := msg.src
+		if msg.quiet && m.held() {
+			src.unread = true
+			return m, nil
+		}
 		for _, tab := range m.tabs {
-			if tab.t.ID == msg.t.ID {
+			if tab.is(src, msg.t.ID) {
 				tab.set(msg.t)
 				tab.transitions = msg.trs
 				tab.loading = false
 			}
 		}
-		return m, m.readSections(msg.t)
+		if msg.quiet {
+			// The sections of an instance are read when the user opens or
+			// changes a ticket, and not on a timer.
+			return m, nil
+		}
+		return m, m.readSections(src, msg.t)
 
 	case sectionReadMsg:
 		m.sectionRead(msg)
 
 	case meMsg:
-		m.me = msg.me
+		msg.src.me = msg.me
 
 	case labelsMsg:
-		m.labels = msg.labels
+		msg.src.labels = msg.labels
 		for _, tab := range m.tabs {
 			tab.main = nil
 		}
 
 	case jumpedMsg:
 		m.showLoaded(msg)
-		return m, m.readSections(msg.t)
+		return m, m.readSections(msg.src, msg.t)
 
 	case transitionsMsg:
-		m.moveMenu(msg.t, msg.trs, msg.x, msg.y)
+		m.moveMenu(msg.src, msg.t, msg.trs, msg.x, msg.y)
 
 	case usersMsg:
 		m.userMenu(msg)
@@ -766,25 +910,33 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pickFoundMsg:
 		m.pickFound(msg)
 
+	case newFieldsMsg:
+		return m, m.askNew(msg)
+
+	case fieldMenuMsg:
+		m.fieldMenu(msg)
+
 	case needFieldsMsg:
-		return m, m.askFields(msg.t, msg.tr)
+		return m, m.askFields(msg.src, msg.t, msg.tr)
 
 	case changedMsg:
+		src := msg.src
 		if msg.t.ID != "" {
-			m.replaceTicket(msg.t)
+			m.replaceTicket(src, msg.t)
 			for _, tab := range m.tabs {
-				if tab.t.ID == msg.t.ID {
+				if tab.is(src, msg.t.ID) {
 					tab.transitions = msg.trs
 				}
 			}
 		}
 		m.notice = msg.note
-		sections := m.readSections(msg.t)
+		sections := m.readSections(src, msg.t)
 		if m.only != "" {
 			return m, sections
 		}
-		// The change may have moved the ticket into or out of any queue.
-		return m, tea.Batch(sections, m.reloadQueues())
+		// The change may have moved the ticket into or out of any queue of
+		// its source.
+		return m, tea.Batch(sections, m.reloadQueuesOf(src))
 
 	case tea.KeyPressMsg:
 		if m.blocked() {
@@ -814,6 +966,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd, ok := m.composerKey(msg); ok {
 			return m, cmd
 		}
+		if cmd, ok := m.bodyKey(msg); ok {
+			return m, cmd
+		}
 		return m, m.key(msg)
 
 	case tea.MouseMsg:
@@ -827,9 +982,17 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sel = nil
 			m.tabDrag = nil
 			m.cancelResize()
+			// The button that closes the program works while the user waits
+			// on a request, as ctrl+c does.
+			if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft && m.at(c.X, c.Y) == idQuit {
+				return m, tea.Quit
+			}
 			return m, nil
 		}
 		if cmd, ok := m.composerMouse(msg); ok {
+			return m, cmd
+		}
+		if cmd, ok := m.bodyMouse(msg); ok {
 			return m, cmd
 		}
 		var cmds []tea.Cmd
@@ -859,7 +1022,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Anything else is a message one of the form's fields sent itself,
 		// pasted text or a cursor blink for the jump box, or a message of
 		// the comment box or of a picture, which get every one of them.
-		cmd := tea.Batch(m.composerPass(msg), m.picturePass(msg))
+		cmd := tea.Batch(m.composerPass(msg), m.bodyPass(msg), m.picturePass(msg))
 		if m.form != nil {
 			_, formCmd := m.formUpdate(msg)
 			return m, tea.Batch(formCmd, cmd)
@@ -967,6 +1130,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openInBrowser()
 	case "c":
 		return m.writeComment()
+	case "e":
+		return m.editBody()
+	case "n":
+		return m.newTicket()
 	}
 	return nil
 }
@@ -976,11 +1143,11 @@ func (m *Model) refresh() tea.Cmd {
 	if m.activeTab >= 0 {
 		tab := m.tabs[m.activeTab]
 		tab.loading = true
-		return m.loadTicket(tab.t.ID, tab.t.Key)
+		return m.loadTicket(tab.src, tab.t.ID, tab.t.Key)
 	}
 	if m.only != "" {
 		// The one ticket has not loaded yet: try it again.
-		return m.loadByID(m.only)
+		return m.loadByID(m.onlySrc, m.only)
 	}
 	return m.loadQueue(m.activeQueue)
 }
@@ -1074,7 +1241,7 @@ func (m *Model) menuFor(ev hit.Event) {
 	case idRow, idCard, idMore:
 		if n >= 0 && n < len(q.tickets) {
 			m.notice = ""
-			m.openMenu(q.tickets[n], ev.X, ev.Y)
+			m.openMenu(q.src, q.tickets[n], ev.X, ev.Y)
 		}
 	}
 }
@@ -1096,7 +1263,7 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 	case idRow, idCard:
 		q := m.queues[m.activeQueue]
 		if n >= 0 && n < len(q.tickets) {
-			return m.openTicket(q.tickets[n])
+			return m.openTicket(q.src, q.tickets[n])
 		}
 	case idMore:
 		m.menuFor(ev)
@@ -1120,6 +1287,10 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 		m.queues[m.activeQueue].scrollSideways(1)
 	case idRefresh:
 		return m.refresh()
+	case idQuit:
+		return tea.Quit
+	case idNew:
+		return m.newTicket()
 	case idStatus:
 		m.ops.Dismiss()
 	case idOpen:
@@ -1140,11 +1311,16 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 	case idFile:
 		if m.activeTab >= 0 {
 			if tab := m.tabs[m.activeTab]; n >= 0 && n < len(tab.files) {
-				return m.openAttachment(tab.t, tab.files[n])
+				return m.openAttachment(tab.src, tab.t, tab.files[n])
 			}
 		}
+	case idPart:
+		if m.activeTab >= 0 && m.activeTab < len(m.tabs) {
+			m.showPart(m.tabs[m.activeTab], n)
+		}
 	case idCommentOrder:
-		err := m.prefs.SetCommentsOldestFirst(!m.prefs.CommentsOldestFirst)
+		src := m.shownSource()
+		err := src.prefs.SetCommentsOldestFirst(!src.prefs.CommentsOldestFirst)
 		for _, tab := range m.tabs {
 			tab.main = nil
 		}
@@ -1164,8 +1340,8 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 		// A linked ticket opens as a ticket of a queue does: in a tab of
 		// its own, or in the tab it already has.
 		if m.activeTab >= 0 {
-			if links := m.tabs[m.activeTab].t.Links; n >= 0 && n < len(links) {
-				return m.openTicket(links[n].Ticket())
+			if tab := m.tabs[m.activeTab]; n >= 0 && n < len(tab.t.Links) {
+				return m.openTicket(tab.src, tab.t.Links[n].Ticket())
 			}
 		}
 	case idMove, idAssign, idField, idAction:
@@ -1173,17 +1349,22 @@ func (m *Model) click(ev hit.Event) tea.Cmd {
 			return nil
 		}
 		tab := m.tabs[m.activeTab]
+		src := tab.src
 		switch {
 		case kind == idAction:
-			if n >= 0 && n < len(m.actions) {
-				return m.runAction(m.actions[n], tab.t)
+			if n >= 0 && n < len(src.actions) {
+				return m.runAction(src, src.actions[n], tab.t)
 			}
 		case kind == idMove:
-			m.moveMenu(tab.t, tab.transitions, ev.X, ev.Y)
+			m.moveMenu(src, tab.t, tab.transitions, ev.X, ev.Y)
 		case kind == idAssign:
-			m.assignMenu(tab.t, ev.X, ev.Y)
+			m.assignMenu(src, tab.t, ev.X, ev.Y)
 		case n >= 0 && n < len(tab.fields):
-			return m.editField(tab, tab.fields[n], ev.X, ev.Y)
+			name := tab.fields[n]
+			if tab.copies(name) {
+				return m.copy(tab.t.Field(name).String(), tab.t.Field(name).String())
+			}
+			return m.editField(tab, name, ev.X, ev.Y)
 		}
 	}
 	return nil

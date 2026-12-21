@@ -42,15 +42,36 @@ The box then shows the kinds on its border, after its name, and starts on the fi
 `internal`, which a service project shows as a reply to the customer and an internal
 note. Azure DevOps has one kind and takes the comment as Markdown.
 
-Typing `@` and part of a name lists people to mention. People mentioned in a comment sent
-before are listed first, from a file kept per site in the user's configuration directory
-(`tui-q/people`), and no request is made while one of them matches. When none matches,
-Jira is searched for people who can see the ticket and Azure DevOps for the
-organisation's users. To reach a person who is not yet in the file, type more of the
-name.
+Typing `@` and part of a name lists people to mention. The people of the ticket come
+first: whoever commented on it, the most recent first, then whoever it is assigned to,
+reported it or is mentioned in it. People mentioned in a comment sent before come next,
+from a file kept per site in the user's configuration directory (`tui-q/people`). Last
+come the people the platform finds: Jira searches the people who can see the ticket and
+Azure DevOps the organisation's users. The platform is asked once for each name typed,
+and a blank `@` asks it nothing when the ticket or the file has someone to offer.
 
 The box is a [slate](https://github.com/lawsmd/slate) editor. It needs Microsoft Edge or
 Chrome on the machine.
+
+### Pictures in a comment
+
+Copy a screenshot and press `ctrl+v` in the box. The picture goes on a line of its own
+and is drawn under it. Use `alt+v` in a terminal that sends nothing for `ctrl+v` when the
+clipboard holds a picture. When the clipboard holds text as well, the text is pasted.
+
+The picture is kept with the draft, so it is still there after `tq` is closed. Sending
+the comment stores it: Jira gets it as an attachment of the ticket, which the comment
+shows, and a local ticket gets a copy in `.tq/pictures`, which the comment names.
+Discarding the comment removes it. Azure DevOps takes no pictures from the box yet, and
+the status bar says so.
+
+In a Jira service project, look at a reply with a picture in the customer portal before
+relying on it: a customer may see less than the ticket shows.
+
+Reading the clipboard is tested on Windows. Linux needs `wl-paste` or `xclip`, and macOS
+uses `osascript`.
+
+### Other programs
 
 While the box is open, another program run by the same user can read and change the
 draft with `slate ls`, `slate read` and `slate edit`. Set `SLATE_LINK=0` to turn that off.
@@ -144,11 +165,143 @@ typed. The components are picked from those of the project.
 A field with no value is left out of the sidebar of a ticket whose edit screen in Jira
 lacks it. An instance can also add fields for some tickets only, with `tuiq.WithFields`.
 
+## Local tickets
+
+`tq` keeps tickets of its own in files inside a project folder, with no platform behind
+them. Started in a folder that no profile covers, it shows the local tickets of that
+folder on three queue tabs: `Tasks` lists the open tickets, `Board` has a lane for each
+status, and `Done` lists the finished ones. In a folder with no tickets the queues are
+empty, and `tq` writes nothing there until the first ticket is made.
+
+```
+<project>/.tq/
+  config.toml          settings of the project, optional
+  tickets.toml         tickets as [[ticket]] tables
+  tickets/DEMO-7.md    one ticket: TOML between two lines of +++, then its description
+```
+
+A ticket has a title, a description in Markdown, a status, a priority from 1 (the
+highest) to 5, tags and comments. Any other key in the file is a custom field. A project
+can keep tickets in the list, in files of their own, or in both. A to-do item fits in
+`tickets.toml`, and a ticket whose description runs to pages is easier to work on in a
+file of its own. `new = "file"` in `config.toml` makes that the place for new tickets.
+
+The tickets of a project belong to the nearest folder upwards that has a `.tq` folder, so
+`tq` started in `src/` shows the tickets of the repository above it.
+
+| Input | Action |
+|---|---|
+| Click `new` on the queue row, or `n` | make a ticket from a title and a priority |
+| Right-click a row, then `Set priority...` | change the priority |
+| Drag a card to another lane of `Board` | change the status |
+| Click `Tags` in the sidebar | add and remove tags |
+
+Tickets are listed by priority, then by age with the oldest first.
+
+### Description editor
+
+The description of a local ticket is edited in place. Under the title of the ticket are
+two switches, `Description` and `Comments (n)`. `Description` shows a
+[slate](https://github.com/lawsmd/slate) editor that fills the column, drawn on the
+terminal's own background, with the text of the description in it. `Comments (n)` shows
+the comments and the comment box, as on a ticket of a platform. In a pane too narrow to
+hold the sidebar beside the editor, the sidebar is under `Comments (n)` too.
+
+| Input | Action |
+|---|---|
+| Click in the editor, or `e` | give the editor the keyboard |
+| `esc` | give the keyboard back to the ticket |
+| `ctrl+s` | write the description now |
+| `c` | show the comments and write a comment |
+
+`tq` writes the description to its file a second after typing stops, when the ticket
+leaves the screen, and when the program ends. A write that fails is reported in the
+status bar, the text stays in the editor, and the next change tries again.
+
+A profile turns the editor on with `body = "slate"` in its `[ticket]` table. It applies
+to a platform that keeps descriptions as Markdown, which today is local tickets. Where
+the editor cannot open, the description is shown as text.
+
+### Changes made by other programs
+
+The files are text, and other programs are meant to edit them, an LLM agent among them.
+`tq guide` prints the format, what `tq` rewrites when it changes a ticket, and the
+settings of the folder it is run in. To tell an agent about local tickets, put this in
+the instructions it reads on every run:
+
+> This machine keeps project tickets in `.tq` folders. Run `tq guide` in a project
+> folder before reading or changing them, `tq order` to see the open tickets in working
+> order, and `tq new "Title"` to add one.
+
+A running `tq` checks the files every 2 seconds and reads them again when they have
+changed. A description changed on disk while its editor is open is given to the editor,
+unless the editor holds text that is not written yet: that text is kept and written,
+and the status bar says the file had changed.
+
+While a description is open, `slate ls` lists its editor as `body of DEMO-7`, and
+`slate read` and `slate edit` read and change the text in it.
+
+### `tq new`
+
+```
+tq new "Rotate the API keys" --priority 2 --tag security
+```
+
+`tq new` makes a ticket in the project of the folder it is run in and prints its name,
+the project and the key: `demo/DEMO-8`. The title is the one argument it needs.
+
+| Flag | Effect |
+|---|---|
+| `--priority N` | from 1, the highest, to 5; 3 unless given |
+| `--status S` | one of the statuses of the project; the first unless given |
+| `--tag T` | a tag; give the flag once for each |
+| `--body TEXT` | the description; `--body -` reads it from standard input |
+| `--file`, `--list` | a file of its own, or an entry in `tickets.toml`, whatever `new` says |
+
+### `tq all`
+
+`tq all` shows the local tickets of every project on the machine together, for deciding
+what comes first. `All tickets` lists the open ones with a column for the project, and
+`Priorities` is a board with a lane for each priority from 1 to 5: dragging a card to
+another lane sets the priority of its ticket. Each project has a colour, drawn as a block
+at the left of a row or card and on the key. With more than one project listed, `new`
+asks which one the ticket goes in.
+
+`tq all order`, `tq all tabs` and `tq all check` are the commands for the same tickets,
+and `tq all LINK` starts on one of them. Tickets of a platform are never in `tq all`.
+
+`tq` keeps the list of projects in `tui-q/projects.toml` in the user's configuration
+directory. A folder joins the list when `tq` opens its tickets or makes the first one, and
+is given the next colour of a palette. `colour` in the project's `config.toml` wins over
+the list, and the colours in the list can be edited by hand or by another program. A
+folder that is still there with its `.tq` folder gone is dropped from the list. One that
+cannot be reached, on a drive that is not connected, stays.
+
+### `config.toml`
+
+Every key is optional.
+
+| Key | Value | Default |
+|---|---|---|
+| `prefix` | prefix of the keys of new tickets | the letters and digits of the folder name, in upper case |
+| `name` | name shown for the project | the folder name |
+| `colour` | `#rrggbb`, the colour of the project in `tq all` | a colour `tq` picks |
+| `statuses` | the statuses, in order | `["Open", "In progress", "Done"]` |
+| `done` | the statuses that mean finished | the last status |
+| `new` | `"list"` or `"file"`, where a new ticket goes | `"list"` |
+
+The file can also hold `[[queue]]`, `[ticket]` and `[fields.NAME]` tables, written as in
+a profile. `[[queue]]` tables replace the three queues, each key of `[ticket]` replaces
+that key of the default ticket view, and a `[fields.NAME]` table adds or replaces a field.
+
 ## Try it
 
 ```
-go run ./cmd/tq
+go run ./cmd/tq demo
 ```
+
+`tq demo` shows made-up tickets from an in-memory provider, laid out as a platform's are.
+`go run ./cmd/tq` alone shows the local tickets of the folder it is started in.
 
 | Input | Action |
 |---|---|
@@ -156,6 +309,7 @@ go run ./cmd/tq
 | Click a ticket | open it in a ticket tab |
 | Click the key of a linked ticket | open that ticket in a ticket tab |
 | Click `x` on a ticket tab | close it |
+| Click `X` in the top right corner | quit |
 | Mouse wheel | scroll |
 | Drag over text | select it; letting go copies it to the clipboard |
 | Click `‹` or `›` on a bucket heading | previous or next page of the bucket |
@@ -163,6 +317,7 @@ go run ./cmd/tq
 | `esc` | back to the queue |
 | `ctrl+w` | close the ticket tab |
 | `r` | reload |
+| Click `new`, or `n` | make a ticket, on a platform that takes new ones from `tq` |
 | Click `go to ticket`, or `/` | type or paste a ticket number, key or link; `enter` opens it |
 | `o` | open the ticket in the browser |
 | `q` | quit |
@@ -177,7 +332,9 @@ ticket tab, a card or the edge of a table column moves that instead.
 
 A profile is a TOML file naming the platform, the queues, and the fields a ticket shows.
 `cmd/tq/profile.toml` is the demo. Set `TQ_PROFILE` to the path of another file to load it
-in place of the built-in one.
+in place of the built-in one. The stock `tq` has no profile built in: with `TQ_PROFILE`
+set it shows the queues of that file in every folder, with the local tickets of the
+folder beside them when it has some.
 
 A queue with `recent = true` lists the tickets you acted on lately, the latest first, 20
 to a page: the ones whose status, tags or assignee you changed, and the ones assigned to
@@ -296,6 +453,18 @@ func main() {
 	}
 }
 ```
+
+`tuiq.WithRoots` names the folders the profile covers, the ones the work in its queues
+is done in:
+
+```go
+tuiq.Run(tuiq.WithProfile(profile), tuiq.WithRoots(`C:\work`, `D:\clients`))
+```
+
+Started in one of them, or in a folder under one, `tq` shows the queues of the profile.
+When that folder has local tickets, their queues are tabs beside the profile's, and a
+queue name the two share is shown as `Tasks, local`. Started anywhere else, `tq` shows local
+tickets alone. Without the option the profile covers every folder.
 
 ## Development
 

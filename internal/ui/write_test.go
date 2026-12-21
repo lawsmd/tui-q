@@ -18,7 +18,7 @@ import (
 // stored reads a ticket straight from the fake provider.
 func stored(t *testing.T, m *Model, id string) ticket.Ticket {
 	t.Helper()
-	got, err := m.prov.Get(context.Background(), id)
+	got, err := m.sources[0].prov.Get(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestDropMovesTheTicket(t *testing.T) {
 
 func TestFailedDropPutsTheCardBack(t *testing.T) {
 	m := newModel(t, 130, 40)
-	m.prov.(*fake.Provider).FailWrites = errors.New("the platform said no")
+	m.sources[0].prov.(*fake.Provider).FailWrites = errors.New("the platform said no")
 	clickLayer(t, m, layerID(idQueueTab, 2))
 	q := m.queues[2]
 	card := q.lanes()[0].tickets[0]
@@ -339,7 +339,7 @@ func TestTagBoxOpensUnderItsField(t *testing.T) {
 
 func TestFieldsOffTheTicketScreenAreHidden(t *testing.T) {
 	m := newModel(t, 120, 40)
-	send(t, m, labelsMsg{labels: map[string]string{"region": "Sales region of the customer", "labels": "Tags"}})
+	send(t, m, labelsMsg{src: m.sources[0], labels: map[string]string{"region": "Sales region of the customer", "labels": "Tags"}})
 	clickLayer(t, m, layerID(idRow, 2)) // a ticket with no labels
 	out := screen(m)
 	if strings.Contains(out, "Sales region") || strings.Contains(out, "Region") {
@@ -350,8 +350,8 @@ func TestFieldsOffTheTicketScreenAreHidden(t *testing.T) {
 		t.Fatalf("empty editable field missing or not under the platform's name\n%s", out)
 	}
 	// The profile's own label wins over the platform's.
-	m.prof.Fields = map[string]profile.Field{"labels": {Label: "Mine"}}
-	if got := m.label("labels"); got != "Mine" {
+	m.sources[0].prof.Fields = map[string]profile.Field{"labels": {Label: "Mine"}}
+	if got := m.sources[0].label("labels"); got != "Mine" {
 		t.Fatalf("label = %q, want the profile's", got)
 	}
 }
@@ -384,7 +384,7 @@ func TestFormFitsThePane(t *testing.T) {
 	m := newModel(t, 110, 30)
 	clickLayer(t, m, layerID(idRow, 0))
 	spec := ticket.FieldSpec{Name: ticket.FieldTitle, Kind: ticket.KindText}
-	m.openForm("Edit Title", []ticket.FieldSpec{spec}, nil, func(map[string]ticket.Value) tea.Cmd { return nil })
+	m.openForm(m.sources[0], "Edit Title", []ticket.FieldSpec{spec}, nil, func(map[string]ticket.Value) tea.Cmd { return nil })
 	if m.form == nil {
 		t.Fatal("no form")
 	}
@@ -438,9 +438,9 @@ func (p *heldProvider) Get(ctx context.Context, id string) (ticket.Ticket, error
 
 func TestStatusBarNamesTheRequestAWriteIsOn(t *testing.T) {
 	m := newModel(t, 110, 30)
-	held := &heldProvider{Provider: m.prov, reached: make(chan struct{}), release: make(chan struct{})}
-	m.prov = held
-	cmd := m.assign(m.queues[0].tickets[0], ticket.User{})
+	held := &heldProvider{Provider: m.sources[0].prov, reached: make(chan struct{}), release: make(chan struct{})}
+	m.sources[0].prov = held
+	cmd := m.assign(m.sources[0], m.queues[0].tickets[0], ticket.User{})
 	if out := screen(m); !strings.Contains(out, "Unassigning DEMO-101") {
 		t.Fatalf("status bar when the write starts:\n%s", out)
 	}
@@ -473,8 +473,8 @@ func (p *countingProvider) Transitions(ctx context.Context, id string) ([]ticket
 
 func TestAMoveFromAMenuDoesNotReadTheMovesAgain(t *testing.T) {
 	m := newModel(t, 130, 40)
-	counting := &countingProvider{Provider: m.prov}
-	m.prov = counting
+	counting := &countingProvider{Provider: m.sources[0].prov}
+	m.sources[0].prov = counting
 	clickLayer(t, m, layerID(idRow, 0))
 	key := m.tabs[0].t.Key
 
@@ -525,14 +525,14 @@ func (p *loadingProvider) Get(context.Context, string) (ticket.Ticket, error) {
 
 func TestATicketIsReadThroughLoadWhereThePlatformHasIt(t *testing.T) {
 	m := newModel(t, 130, 40)
-	loading := &loadingProvider{Provider: m.prov}
-	m.prov = loading
+	loading := &loadingProvider{Provider: m.sources[0].prov}
+	m.sources[0].prov = loading
 	clickLayer(t, m, layerID(idRow, 0))
 	if _, failed := m.ops.Failed(); failed || loading.loads != 1 || len(m.tabs[0].transitions) == 0 {
 		t.Fatalf("opening: failed=%v loads=%d moves=%d", failed, loading.loads, len(m.tabs[0].transitions))
 	}
 	// A write reads the ticket back the same way.
-	drain(t, m, m.assign(m.tabs[0].t, ticket.User{}))
+	drain(t, m, m.assign(m.sources[0], m.tabs[0].t, ticket.User{}))
 	if _, failed := m.ops.Failed(); failed || loading.loads != 2 {
 		t.Fatalf("after a write: failed=%v loads=%d", failed, loading.loads)
 	}

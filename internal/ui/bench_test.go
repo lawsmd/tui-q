@@ -27,7 +27,7 @@ func benchModel(b *testing.B) *Model {
 		b.Fatal(err)
 	}
 	eds := &editors{}
-	m := New(prof, fake.New(0), Options{OpenEditor: eds.open})
+	m := New(one(prof, fake.New(0)), Options{OpenEditor: eds.open})
 	benchSend(m, tea.WindowSizeMsg{Width: 160, Height: 50})
 	benchDrain(m, m.Init())
 	return m
@@ -176,7 +176,7 @@ func BenchmarkPrewarm(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		forgetRendered()
-		m.prewarm(t)
+		m.prewarm(m.sources[0], t)
 	}
 }
 
@@ -209,6 +209,23 @@ func BenchmarkSpinnerTickOverLongTable(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		m.Update(m.spin.Tick())
+		m.View()
+	}
+}
+
+// BenchmarkPollUnchanged is the timer coming round with nothing changed
+// outside the interface: the check, its answer, and the frame after each.
+// It comes round every few seconds for as long as the program runs.
+func BenchmarkPollUnchanged(b *testing.B) {
+	m := benchModel(b)
+	benchSend(m, pollMsg{})
+	m.View()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, cmd := m.Update(pollMsg{})
+		m.View()
+		m.Update(cmd())
 		m.View()
 	}
 }

@@ -113,6 +113,10 @@ type Bucket struct {
 	// which it leaves out. The heading of a bucket with About has an info
 	// mark, and the text shows while the mouse is over the mark.
 	About string `toml:"about"`
+	// Finished says that nothing is left to do for the tickets of the
+	// bucket. They are drawn in grey, below every other section, the one
+	// for tickets that match no bucket included.
+	Finished bool `toml:"finished"`
 }
 
 // OwnQueries reports whether every bucket of the queue has its own query,
@@ -138,7 +142,19 @@ type TicketView struct {
 	// Links lists the tickets a ticket is linked to in the sidebar when
 	// true, each under what it is to the ticket.
 	Links bool `toml:"links"`
+	// Body is how the description of a ticket is shown: BodyText, as
+	// text drawn by the interface, or BodySlate, in an editor that fills
+	// the main column and writes what is typed in it back to the ticket.
+	// The editor is used only for a ticket whose body is Markdown that
+	// can be edited (ticket.KindMarkdown); any other is shown as text.
+	Body string `toml:"body"`
 }
+
+// Ways to show the description of a ticket.
+const (
+	BodyText  = "text"
+	BodySlate = "slate"
+)
 
 // Field describes a field beyond the built-in ones.
 type Field struct {
@@ -151,6 +167,10 @@ type Field struct {
 	// icon. The key "*" names the icon for every other value. A table
 	// shows the icon in place of the value.
 	Icons map[string]string `toml:"icons"`
+	// Copy makes a click on the field in the sidebar put its value on the
+	// clipboard, in place of opening an editor. It suits a command or an
+	// address.
+	Copy bool `toml:"copy"`
 }
 
 // AnyValue is the key in Icons for the values that have no entry.
@@ -222,6 +242,11 @@ func Load(embedded string) (*Profile, error) {
 	}
 	return Parse(embedded)
 }
+
+// Check fills in the defaults of a profile built from parts, and reports
+// what is wrong with it. Parse has already done so for the profile it
+// returns.
+func (p *Profile) Check() error { return p.finish() }
 
 func (p *Profile) finish() error {
 	if p.Provider.Kind == "" {
@@ -300,6 +325,13 @@ func (p *Profile) finish() error {
 	}
 	if len(p.Ticket.Sidebar) == 0 {
 		p.Ticket.Sidebar = []string{ticket.FieldStatus, ticket.FieldType, ticket.FieldAssignee, ticket.FieldPriority}
+	}
+	switch p.Ticket.Body {
+	case "":
+		p.Ticket.Body = BodyText
+	case BodyText, BodySlate:
+	default:
+		return fmt.Errorf("profile: [ticket] body %q is not %q or %q", p.Ticket.Body, BodyText, BodySlate)
 	}
 	return nil
 }

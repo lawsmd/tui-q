@@ -33,6 +33,11 @@ const (
 	Wait
 	// Write changes a ticket. Input is refused until it ends.
 	Write
+	// Quiet is a read made on a timer, such as the check for tickets
+	// changed outside the interface and the read that follows one. Input
+	// stays free, and nothing tells the user of it: Busy, Count, Current,
+	// Failed and Log leave it out.
+	Quiet
 )
 
 // Func is the work of one operation. The message it returns is delivered
@@ -65,7 +70,7 @@ type Entry struct {
 }
 
 // Locks reports whether input is refused while the operation runs.
-func (e Entry) Locks() bool { return e.Mode != Background }
+func (e Entry) Locks() bool { return e.Mode == Wait || e.Mode == Write }
 
 // Step is the step a running operation last reported, or "".
 func (e Entry) Step() string {
@@ -85,8 +90,10 @@ type Runner struct {
 
 	next   int
 	active []Entry
-	log    []Entry
-	err    *Entry
+	// quiet holds the running operations of mode Quiet.
+	quiet []Entry
+	log   []Entry
+	err   *Entry
 }
 
 // New returns a Runner with the default timeout.
@@ -105,7 +112,12 @@ func (r *Runner) StartSteps(label string, mode Mode, timeout time.Duration, fn S
 	r.next++
 	id := r.next
 	step := &atomic.Pointer[string]{}
-	r.active = append(r.active, Entry{ID: id, Label: label, Mode: mode, Started: time.Now(), step: step})
+	entry := Entry{ID: id, Label: label, Mode: mode, Started: time.Now(), step: step}
+	if mode == Quiet {
+		r.quiet = append(r.quiet, entry)
+	} else {
+		r.active = append(r.active, entry)
+	}
 	if timeout <= 0 {
 		timeout = r.Timeout
 	}
@@ -123,6 +135,14 @@ func (r *Runner) StartSteps(label string, mode Mode, timeout time.Duration, fn S
 // Finish records the end of an operation and returns its entry. The entry
 // is empty when the operation is not known.
 func (r *Runner) Finish(d DoneMsg) Entry {
+	for i, e := range r.quiet {
+		if e.ID == d.ID {
+			r.quiet = append(r.quiet[:i], r.quiet[i+1:]...)
+			e.Ended = time.Now()
+			e.Err = d.Err
+			return e
+		}
+	}
 	for i, e := range r.active {
 		if e.ID != d.ID {
 			continue

@@ -320,3 +320,28 @@ func plain(nodes []node) string {
 	}
 	return b.String()
 }
+
+// adfMentions returns the people a rich text document mentions, in the
+// order the document names them.
+func adfMentions(raw json.RawMessage) []ticket.User {
+	var doc node
+	if len(raw) == 0 || json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	var out []ticket.User
+	var walk func(n node)
+	walk = func(n node) {
+		if n.Type == "mention" {
+			id, _ := n.Attrs["id"].(string)
+			name, _ := n.Attrs["text"].(string)
+			if name = strings.TrimPrefix(name, "@"); id != "" && name != "" {
+				out = append(out, ticket.User{ID: id, Name: name})
+			}
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return out
+}

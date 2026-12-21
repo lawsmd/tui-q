@@ -3,6 +3,7 @@ package tuiq
 import (
 	"fmt"
 	"io"
+	"sort"
 
 	"github.com/lawsmd/tui-q/internal/session"
 )
@@ -18,21 +19,38 @@ This list gives keys, statuses and titles only. Read ticket details through your
 access to the ticketing platform, not through tq.
 `
 
-// tabs prints the tickets open in the tabs of every interface running on
-// the site whose session files are in dir. A ticket is printed as its key,
-// status and title, and each ticket it is linked to as the relation, the
-// key and the status, and nothing more. It reads the files those
-// interfaces keep and asks the platform nothing. It is run as "tq tabs" by
-// an agent that has been asked about the tickets the user has open.
-func tabs(w io.Writer, dir string, args []string) error {
+// tabs prints the tickets open in the tabs of every interface whose
+// session file is in one of dirs: an interface keeps its file under the
+// first platform it shows, and the caller gives the folder of each
+// platform it shows itself. A ticket is printed as its key, status and
+// title, and each ticket it is linked to as the relation, the key and the
+// status, and nothing more. It reads the files those interfaces keep and
+// asks the platform nothing. files says some of the tickets may be local
+// ones. It is run as "tq tabs" by an agent that has been asked about the
+// tickets the user has open.
+func tabs(w io.Writer, dirs []string, files bool, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("tabs takes no argument %q", args[0])
 	}
-	states, err := session.List(dir)
-	if err != nil {
-		return err
+	var states []session.State
+	seen := map[int]bool{}
+	for _, dir := range dirs {
+		found, err := session.List(dir)
+		if err != nil {
+			return err
+		}
+		for _, s := range found {
+			if !seen[s.PID] {
+				seen[s.PID] = true
+				states = append(states, s)
+			}
+		}
 	}
+	sort.SliceStable(states, func(i, j int) bool { return states[i].PID < states[j].PID })
 	fmt.Fprint(w, "Tickets open in tq\n", tabsNotice)
+	if files {
+		fmt.Fprint(w, localNotice)
+	}
 	if len(states) == 0 {
 		fmt.Fprint(w, "\nNo tq is running.\n")
 		return nil

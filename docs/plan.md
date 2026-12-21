@@ -17,8 +17,11 @@ looks.
 - Windows, macOS and Linux.
 - Writes in the first version: status transitions, assignment and field edits, custom
   actions. Every ticket has "open in browser".
-- The sidebar is as wide as its widest label, value or button, between 18 and 32
-  cells, and longer text wraps. A list value shows one item to a line.
+- A profile has one platform. Tickets with no platform are local tickets, kept in the
+  project folder, and their queues are tabs beside the profile's.
+- The sidebar is as wide as its widest label or word, between 16 and 24 cells, and
+  longer text wraps. A value wraps onto at most 3 lines and the title of a linked ticket
+  onto 2, and the rest is cut. A list value shows one item to a line.
 - A code block in a ticket wraps a long line onto as many rows as it needs.
 - A list of tags opens the tag box under the field's label, reaching left out of a
   narrow sidebar. It
@@ -92,6 +95,8 @@ and `ToTicket`, so an instance can build a queue of its own from them.
   `query` takes its tickets from that query, one page at a time (ten when it names no
   `page_size`), and needs no `values`; this suits a bucket too large to load whole.
   When every bucket of a queue has its own query, the query of the queue is not run.
+  A bucket with `finished = true` is for tickets with nothing left to do: it is drawn in grey, below every
+  other section, `Other` included.
   A bucket with `about` has an `(i)` mark at the right end of its heading, left of the
   page buttons. With the mouse over the mark,
   a box shows the `about` text: which tickets the bucket holds and which it leaves out.
@@ -110,9 +115,11 @@ and `ToTicket`, so an instance can build a queue of its own from them.
   the recent tickets, 10 to a page unless `page_size` says otherwise.
 - `[ticket]`: main fields and sidebar fields in order; whether comments are shown;
   whether pictures are drawn in the ticket (`pictures`, off unless set); whether the
-  sidebar lists the tickets a ticket is linked to (`links`, off unless set).
+  sidebar lists the tickets a ticket is linked to (`links`, off unless set); whether
+  the description is edited in place (`body = "slate"`, or `"text"` unless set).
 - `[fields.<name>]`: platform field ID, type, label. A field with no label is shown
-  under the name the platform gives it.
+  under the name the platform gives it. With `copy = true` a click on the field in the
+  sidebar copies its value, and the field is not edited there.
 - `[fields.<name>.icons]`: a map from a value of the field to the name of an icon in
   `docs/icons.md`. The key `"*"` names the icon for every other value; without it such
   a value shows `·`. A table shows the icon in place of the value, in a column one cell
@@ -224,11 +231,20 @@ and `ToTicket`, so an instance can build a queue of its own from them.
 - On Jira, `@` searches the people who can see the issue (`provider.Mentioner`), and the
   editor writes the mention as a `mention` node with the account ID.
 - The people mentioned in a sent comment are kept per site (`internal/people`, at most
-  50, most recent first). `@` lists the ones that match what is typed and asks the
-  platform only when none does.
+  50, most recent first). `@` lists the people of the ticket (`Ticket.People`) that
+  match what is typed, then the kept ones that match, then what the platform finds.
+  Each answer of the platform is kept while the box is open.
 - What is typed is kept as a draft per ticket, as Markdown, in the user's configuration
   directory. Leaving the ticket or quitting closes the box and keeps the draft. `discard`
   removes it, and so does sending.
+- `ctrl+v` with a picture on the clipboard pastes it into the comment, on Jira and on
+  local tickets. Windows Terminal sends an empty paste in that case, which makes slate
+  read the clipboard, and `alt+v` does the same. The picture is a file in a folder beside
+  the draft (`internal/drafts`), and the text names it. On sending, the provider stores
+  the files and puts its own names in the comment (`provider.PictureCommenter`). Jira
+  attaches each file, finds its ID in the media store through the redirect of its
+  content, and gets a `media` node with that ID. Jira does not document that way of
+  finding the ID. Azure DevOps and the editor of a description take no picture.
 - One editor exists at a time, for the ticket on screen. Showing another ticket closes
   it and opens one for that ticket. A menu or a form shown over it stops it drawing
   until the menu or form closes.
@@ -293,6 +309,25 @@ Also outside the phases: a queue with `recent = true` lists the tickets the user
 lately, through `provider.RecentReader`. Azure DevOps and the fake provider implement it.
 Jira does not yet; the next step is a Jira `Recent` that reads the changelog of the
 issues the user changed or was assigned in the period.
+
+Also outside the phases: local tickets. `provider/local` keeps tickets in the `.tq`
+folder of a project, as entries in `tickets.toml` and as one file each in `tickets/`, and
+`README.md` describes them. To make room for them the interface takes a list of sources,
+each a profile with its provider, and `tuiq.Run` builds the list from the folder it is
+started in: the profile where it covers the folder (`tuiq.WithRoots`), and the local
+tickets of the folder. The providers gained `Creator` (new tickets), `Watcher` (a stamp
+that differs when tickets changed outside `tq`, asked every 2 seconds) and `Owner`
+(whether a key is the provider's own). `tq all` is one source over every folder listed
+in `internal/registry`.
+
+Also outside the phases: the description of a ticket edited in place. With
+`body = "slate"` in `[ticket]`, a ticket whose description the platform keeps as
+Markdown shows it in a slate editor that fills the main column, and the comments on a
+second part of the ticket. The description is written a second after typing stops.
+One editor is open at a time. Next steps, none started: one slate block that shows
+either editor, so that a switch between the parts closes nothing; deleting and
+archiving a local ticket from the interface; attachments and links on local tickets;
+an order within a priority set by hand.
 
 ## Verification
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -578,5 +579,38 @@ func TestLoadReadsTheIssueAndItsTransitionsTogether(t *testing.T) {
 
 	if _, _, err := p.Load(context.Background(), "MISSING-1"); err == nil {
 		t.Error("an issue that does not exist was loaded")
+	}
+}
+
+func TestPeopleOfAnIssue(t *testing.T) {
+	raw := `{"key": "DEMO-5", "fields": {
+	  "assignee": {"accountId": "a-1", "displayName": "Sam Example"},
+	  "reporter": {"accountId": "a-2", "displayName": "Rory Reporter"},
+	  "description": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [
+	    {"type": "mention", "attrs": {"id": "a-5", "text": "@Morgan Mentioned"}}]}]},
+	  "comment": {"comments": [
+	    {"author": {"accountId": "a-3", "displayName": "Alex Early", "accountType": "atlassian"},
+	     "body": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [
+	       {"type": "mention", "attrs": {"id": "a-1", "text": "@Sam Example"}}]}]}},
+	    {"author": {"accountId": "bot-1", "displayName": "Automation", "accountType": "app"}},
+	    {"author": {"accountId": "a-6", "displayName": "Gone Away", "active": false}},
+	    {"author": {"accountId": "a-4", "displayName": "Casey Late"}},
+	    {"author": {"accountId": "a-3", "displayName": "Alex Early"}}
+	  ]}
+	}}`
+	var is issue
+	if err := json.Unmarshal([]byte(raw), &is); err != nil {
+		t.Fatal(err)
+	}
+	got := newProvider(newServer(t)).toTicket(is, nil).People
+	want := []ticket.User{
+		{ID: "a-3", Name: "Alex Early"},
+		{ID: "a-4", Name: "Casey Late"},
+		{ID: "a-1", Name: "Sam Example"},
+		{ID: "a-2", Name: "Rory Reporter"},
+		{ID: "a-5", Name: "Morgan Mentioned"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("people %v, want %v", got, want)
 	}
 }

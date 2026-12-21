@@ -23,6 +23,7 @@ type sectState struct {
 
 // sectionReadMsg carries the lines of section i for a ticket.
 type sectionReadMsg struct {
+	src      *source
 	ticketID string
 	i        int
 	lines    []ext.Line
@@ -34,13 +35,13 @@ type sectHit struct{ sect, line int }
 
 // readSections reads every section that applies to a ticket, for each tab
 // showing it. The lines read before stay on screen until the new ones come.
-func (m *Model) readSections(t ticket.Ticket) tea.Cmd {
-	if len(m.sections) == 0 || t.ID == "" {
+func (m *Model) readSections(src *source, t ticket.Ticket) tea.Cmd {
+	if len(src.sections) == 0 || t.ID == "" {
 		return nil
 	}
 	var tabs []*ticketTab
 	for _, tab := range m.tabs {
-		if tab.t.ID == t.ID {
+		if tab.is(src, t.ID) {
 			tabs = append(tabs, tab)
 		}
 	}
@@ -48,11 +49,11 @@ func (m *Model) readSections(t ticket.Ticket) tea.Cmd {
 		return nil
 	}
 	var cmds []tea.Cmd
-	for i, sec := range m.sections {
+	for i, sec := range src.sections {
 		applies := sec.Read != nil && (sec.Applies == nil || sec.Applies(t))
 		for _, tab := range tabs {
-			if len(tab.sects) != len(m.sections) {
-				tab.sects = make([]sectState, len(m.sections))
+			if len(tab.sects) != len(src.sections) {
+				tab.sects = make([]sectState, len(src.sections))
 			}
 			st := &tab.sects[i]
 			st.shown = applies
@@ -66,7 +67,7 @@ func (m *Model) readSections(t ticket.Ticket) tea.Cmd {
 		}
 		cmds = append(cmds, m.start("Reading "+sec.Title+" for "+t.Key, ops.Background, func(ctx context.Context) (tea.Msg, error) {
 			lines, err := sec.Read(ctx, t)
-			return sectionReadMsg{ticketID: t.ID, i: i, lines: lines, err: err}, nil
+			return sectionReadMsg{src: src, ticketID: t.ID, i: i, lines: lines, err: err}, nil
 		}))
 	}
 	return tea.Batch(cmds...)
@@ -75,7 +76,7 @@ func (m *Model) readSections(t ticket.Ticket) tea.Cmd {
 // sectionRead puts the lines read into each tab still showing the ticket.
 func (m *Model) sectionRead(msg sectionReadMsg) {
 	for _, tab := range m.tabs {
-		if tab.t.ID != msg.ticketID || msg.i >= len(tab.sects) {
+		if !tab.is(msg.src, msg.ticketID) || msg.i >= len(tab.sects) {
 			continue
 		}
 		st := &tab.sects[msg.i]
@@ -90,14 +91,15 @@ func (m *Model) sectionRead(msg sectionReadMsg) {
 // above the profile's fields in the sidebar. A line with actions is cut to
 // one line and marked as clickable; the others wrap.
 func (tab *ticketTab) sectionLines(m *Model, w int) ([]string, []labelLine) {
+	src := tab.src
 	s := m.styles
 	var lines []string
 	var labels []labelLine
 	for i, st := range tab.sects {
-		if !st.shown || i >= len(m.sections) {
+		if !st.shown || i >= len(src.sections) {
 			continue
 		}
-		lines = append(lines, s.rule(m.sections[i].Title, w), "")
+		lines = append(lines, s.rule(src.sections[i].Title, w), "")
 		wrap := func(text string, style lipgloss.Style) {
 			for _, l := range strings.Split(lipgloss.Wrap(text, w, ""), "\n") {
 				lines = append(lines, style.Render(l))
@@ -125,7 +127,7 @@ func (tab *ticketTab) sectionLines(m *Model, w int) ([]string, []labelLine) {
 			}
 		}
 		lines = append(lines, "")
-		lines, labels = tab.sideButtons(m, m.sections[i].Title, w, lines, labels)
+		lines, labels = tab.sideButtons(m, src.sections[i].Title, w, lines, labels)
 	}
 	return lines, labels
 }
@@ -140,14 +142,14 @@ func (m *Model) sectionMenu(n, x, y int) {
 	if n < 0 || n >= len(tab.sectHits) {
 		return
 	}
-	h := tab.sectHits[n]
+	src, h := tab.src, tab.sectHits[n]
 	if h.sect >= len(tab.sects) || h.line >= len(tab.sects[h.sect].lines) {
 		return
 	}
 	t := tab.t
 	var items []menuItem
 	for _, a := range tab.sects[h.sect].lines[h.line].Actions {
-		items = append(items, menuItem{a.Name, func() tea.Cmd { return m.runAction(a, t) }})
+		items = append(items, menuItem{a.Name, func() tea.Cmd { return m.runAction(src, a, t) }})
 	}
-	m.showMenu(m.sections[h.sect].Title+": "+t.Key, x, y, items)
+	m.showMenu(src.sections[h.sect].Title+": "+t.Key, x, y, items)
 }

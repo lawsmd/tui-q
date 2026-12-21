@@ -117,7 +117,7 @@ func TestAnOpenFormTakesNoKeysDuringALock(t *testing.T) {
 	m := newModel(t, 110, 30)
 	clickLayer(t, m, layerID(idRow, 0))
 	spec := ticket.FieldSpec{Name: "name", Label: "Name", Kind: ticket.KindText}
-	drain(t, m, m.openForm("Rename", []ticket.FieldSpec{spec}, nil, func(map[string]ticket.Value) tea.Cmd { return nil }))
+	drain(t, m, m.openForm(m.sources[0], "Rename", []ticket.FieldSpec{spec}, nil, func(map[string]ticket.Value) tea.Cmd { return nil }))
 	if m.form == nil {
 		t.Fatal("the form did not open")
 	}

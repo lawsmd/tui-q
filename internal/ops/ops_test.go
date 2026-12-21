@@ -91,3 +91,24 @@ func TestAReadTheUserWaitsOnLocks(t *testing.T) {
 		t.Fatal("still locked after the read ended")
 	}
 }
+
+func TestQuietOperationIsNotShown(t *testing.T) {
+	r := New()
+	cmd := r.Start("checking", Quiet, func(context.Context) (tea.Msg, error) { return nil, errors.New("no answer") })
+	if r.Busy() || r.Count() != 0 || r.Locked() {
+		t.Error("a quiet operation counts as running")
+	}
+	if _, ok := r.Current(); ok {
+		t.Error("a quiet operation is the one to show")
+	}
+	entry := r.Finish(cmd().(DoneMsg))
+	if entry.Mode != Quiet || entry.Err == nil {
+		t.Errorf("Finish = %+v", entry)
+	}
+	if _, failed := r.Failed(); failed {
+		t.Error("the failure of a quiet operation is shown")
+	}
+	if len(r.Log()) != 0 {
+		t.Error("a quiet operation is in the log")
+	}
+}

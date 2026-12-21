@@ -146,17 +146,24 @@ func (q *queue) cardHeight() int {
 // card draws one ticket as a bordered card cardW cells wide. The first
 // line leaves room at its right end for the menu button.
 func (q *queue) card(m *Model, t ticket.Ticket, border lipgloss.Style) []string {
-	s := m.styles
+	s, src := m.styles, q.src
 	inner := q.cardW - 4
 	var lines []string
 	for _, name := range q.cfg.Card {
 		value := t.Field(name).String()
-		if m.prefs.DateOnly {
+		if src.prefs.DateOnly {
 			value = dateOnly(value)
 		}
 		switch name {
 		case ticket.FieldKey:
-			lines = append(lines, s.CardKey.Render(fit(value, inner)))
+			if t.Colour == "" || inner < 3 {
+				lines = append(lines, s.CardKey.Render(fit(value, inner)))
+				break
+			}
+			// A ticket with a colour has a block of it before its key,
+			// and the key written in it.
+			c := lipgloss.Color(t.Colour)
+			lines = append(lines, s.CardKey.Background(c).Render(" ")+s.CardKey.Foreground(c).Render(fit(" "+value, inner-1)))
 		case ticket.FieldTitle:
 			wrapped := strings.Split(lipgloss.Wrap(value, inner, ""), "\n")
 			for i := 0; i < titleLines; i++ {
@@ -171,9 +178,9 @@ func (q *queue) card(m *Model, t ticket.Ticket, border lipgloss.Style) []string 
 			}
 		default:
 			if value == "" {
-				value = "no " + strings.ToLower(m.label(name))
+				value = "no " + strings.ToLower(src.label(name))
 			}
-			lines = append(lines, s.Faint.Render(fit(m.withIcon(name, value), inner)))
+			lines = append(lines, s.Faint.Render(fit(m.withIcon(src, name, value), inner)))
 		}
 	}
 	return box(lines, q.cardW, border)

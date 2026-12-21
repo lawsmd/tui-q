@@ -13,6 +13,7 @@ import (
 
 	"github.com/lawsmd/tui-q/internal/ops"
 	"github.com/lawsmd/tui-q/profile"
+	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/provider/fake"
 )
 
@@ -80,10 +81,21 @@ func newModel(t *testing.T, w, h int) *Model {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 	drain(t, m, m.Init())
 	return m
+}
+
+// one is the sources of an interface with one platform. A source given
+// after the provider supplies what is kept for it.
+func one(prof *profile.Profile, prov provider.Provider, kept ...Source) []Source {
+	var s Source
+	if len(kept) > 0 {
+		s = kept[0]
+	}
+	s.Profile, s.Provider = prof, prov
+	return []Source{s}
 }
 
 func screen(m *Model) string { return ansi.Strip(m.View().Content) }
@@ -244,6 +256,9 @@ func TestFrameMatchesPaneAtEverySize(t *testing.T) {
 	clickLayer(t, m, idCommentOrder)
 	m.tabs[0].offset, m.tabs[0].sideOffset = 1000, 1000
 	checkFrames(t, m, "ticket scrolled to the end")
+	m.tabs[0].loading = true
+	checkFrames(t, m, "ticket being read again")
+	m.tabs[0].loading = false
 	// A selection that runs to the last cell of its rows.
 	m.sel = &selection{ax: 2, ay: 3, x: 5, y: minHeight - 1, clip: area{w: minWidth, h: minHeight}}
 	checkFrames(t, m, "ticket with text selected")
@@ -254,7 +269,7 @@ func TestFrameMatchesPaneAtEverySize(t *testing.T) {
 
 	m.activeQueue = 2
 	checkFrames(t, m, "board")
-	m.openMenu(m.queues[2].tickets[0], 150, 38)
+	m.openMenu(m.sources[0], m.queues[2].tickets[0], 150, 38)
 	checkFrames(t, m, "menu")
 	m.menu = nil
 	m.drag = &drag{index: 0, x: 159, y: 39}
@@ -369,7 +384,7 @@ func TestCommentsAreNewestFirstUntilToggled(t *testing.T) {
 	}
 
 	clickLayer(t, m, idCommentOrder)
-	if !m.prefs.CommentsOldestFirst {
+	if !m.sources[0].prefs.CommentsOldestFirst {
 		t.Fatal("the click did not change the setting")
 	}
 	if newest, oldest := order(); newest < oldest {

@@ -38,21 +38,22 @@ type picture struct {
 // pictureOpenedMsg carries a picture of one ticket that is ready to draw,
 // or why it is not.
 type pictureOpenedMsg struct {
+	src              *source
 	ticket, id, name string
 	pic              editor.Picture
 	err              error
 }
 
 // drawsPictures reports whether ticket views draw their pictures.
-func (m *Model) drawsPictures() bool {
-	_, reads := m.prov.(provider.AttachmentReader)
-	return reads && m.openPicture != nil && m.prof.Ticket.Pictures && m.noPictures == ""
+func (m *Model) drawsPictures(src *source) bool {
+	_, reads := src.prov.(provider.AttachmentReader)
+	return reads && m.openPicture != nil && src.prof.Ticket.Pictures && m.noPictures == ""
 }
 
 // pictureOf returns the picture of a ticket's attachment when it is ready
 // to draw.
-func (m *Model) pictureOf(ticketID, id string) editor.Picture {
-	if m.picsOf != ticketID || !m.drawsPictures() {
+func (m *Model) pictureOf(src *source, ticketID, id string) editor.Picture {
+	if m.picsSrc != src || m.picsOf != ticketID || !m.drawsPictures(src) {
 		return nil
 	}
 	if p := m.pics[id]; p != nil {
@@ -63,39 +64,39 @@ func (m *Model) pictureOf(ticketID, id string) editor.Picture {
 
 // attachmentFile returns the file of an attachment, read from the platform
 // the first time and from the store after that.
-func (m *Model) attachmentFile(ctx context.Context, a ticket.Attachment) (string, error) {
-	if path, ok := m.files.Path(a); ok {
+func (m *Model) attachmentFile(src *source, ctx context.Context, a ticket.Attachment) (string, error) {
+	if path, ok := src.files.Path(a); ok {
 		return path, nil
 	}
-	body, err := m.prov.(provider.AttachmentReader).ReadAttachment(ctx, a)
+	body, err := src.prov.(provider.AttachmentReader).ReadAttachment(ctx, a)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", a.Name, err)
 	}
 	defer body.Close()
-	return m.files.Save(a, body)
+	return src.files.Save(a, body)
 }
 
 // loadPicture reads a picture of the ticket on screen and makes it ready to
 // draw.
-func (m *Model) loadPicture(t ticket.Ticket, id string) tea.Cmd {
+func (m *Model) loadPicture(src *source, t ticket.Ticket, id string) tea.Cmd {
 	a, _ := t.Attachment(id)
 	open, back := m.openPicture, m.styles.PictureBack
 	return m.start("Reading "+a.Name, ops.Background, func(ctx context.Context) (tea.Msg, error) {
-		path, err := m.attachmentFile(ctx, a)
+		path, err := m.attachmentFile(src, ctx, a)
 		if err != nil {
 			return nil, err
 		}
 		// A picture that cannot be drawn is no failure: its line still
 		// opens it.
 		pic, err := open(path, back)
-		return pictureOpenedMsg{ticket: t.ID, id: id, name: a.Name, pic: pic, err: err}, nil
+		return pictureOpenedMsg{src: src, ticket: t.ID, id: id, name: a.Name, pic: pic, err: err}, nil
 	})
 }
 
 // pictureOpened takes the picture that loadPicture asked for.
 func (m *Model) pictureOpened(msg pictureOpenedMsg) tea.Cmd {
 	p := m.pics[msg.id]
-	if m.picsOf != msg.ticket || p == nil || p.pic != nil {
+	if m.picsSrc != msg.src || m.picsOf != msg.ticket || p == nil || p.pic != nil {
 		// The ticket left the screen while the picture was read.
 		if msg.pic != nil {
 			go msg.pic.Close()
@@ -129,7 +130,7 @@ func (m *Model) dropTicketLines() {
 // moment, so the command does it.
 func (m *Model) closePictures() tea.Cmd {
 	open := m.openPictures()
-	m.pics, m.picsOf = nil, ""
+	m.pics, m.picsOf, m.picsSrc = nil, "", nil
 	if len(open) == 0 {
 		return nil
 	}
@@ -178,15 +179,16 @@ func (m *Model) picturePass(msg tea.Msg) tea.Cmd {
 // drawing while something is shown over the ticket.
 func (m *Model) syncPictures() tea.Cmd {
 	t, shown := m.shownTicket()
+	src := m.shownSource()
 	var cmds []tea.Cmd
-	if m.picsOf != "" && (!shown || t.ID != m.picsOf || !m.drawsPictures()) {
+	if m.picsOf != "" && (!shown || t.ID != m.picsOf || src != m.picsSrc || !m.drawsPictures(src)) {
 		cmds = append(cmds, m.closePictures())
 	}
-	if !shown || !m.drawsPictures() {
+	if !shown || !m.drawsPictures(src) {
 		return tea.Batch(cmds...)
 	}
 	if m.pics == nil {
-		m.pics, m.picsOf = map[string]*picture{}, t.ID
+		m.pics, m.picsOf, m.picsSrc = map[string]*picture{}, t.ID, src
 	}
 	tab := m.tabs[m.activeTab]
 	c, labels := tab.pictureLabels(m)
@@ -201,7 +203,10 @@ func (m *Model) syncPictures() tea.Cmd {
 			}
 		}
 	}
-	covered := m.menu != nil || m.form != nil || m.w < minWidth || m.h < minHeight
+	// The tag box covers the comment box, and a covered block clears the
+	// screen of a terminal it draws in, which takes every picture with it.
+	// A picture covered at the same time is drawn again when the cover goes.
+	covered := m.menu != nil || m.form != nil || m.picker != nil || m.w < minWidth || m.h < minHeight
 	view := editor.Rect{X: c.x, Y: c.y, W: c.w, H: c.h}
 	placed := map[string]bool{}
 	for _, l := range labels {
@@ -211,7 +216,7 @@ func (m *Model) syncPictures() tea.Cmd {
 			// The line that names a picture has come into view.
 			if p == nil && row >= 0 && row < c.h {
 				m.pics[l.file] = &picture{}
-				cmds = append(cmds, m.loadPicture(t, l.file))
+				cmds = append(cmds, m.loadPicture(src, t, l.file))
 			}
 			continue
 		}
@@ -250,13 +255,15 @@ func (m *Model) placePicture(p *picture, whole, view editor.Rect, covered bool) 
 // picture, with the area of the column they are in. The offset of the
 // column is held to its lines first, as it is when the column is drawn.
 func (tab *ticketTab) pictureLabels(m *Model) (area, []labelLine) {
-	c, lines, labels, _, _ := tab.boxedColumn(m, m.contentArea())
-	if c.h <= 0 {
+	col, _ := tab.boxedColumn(m, m.contentArea())
+	c := col.a
+	if c.h <= 0 || col.editor {
+		// The editor of a description draws its own pictures.
 		return c, nil
 	}
-	tab.offset = clamp(tab.offset, 0, len(lines)-c.h)
+	tab.offset = clamp(tab.offset, 0, len(col.lines)-c.h)
 	var out []labelLine
-	for _, l := range labels {
+	for _, l := range col.labels {
 		if l.file != "" {
 			out = append(out, l)
 		}

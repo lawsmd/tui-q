@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lawsmd/tui-q/internal/ops"
+	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/ticket"
 )
 
@@ -30,6 +31,7 @@ const (
 // jumpedMsg carries a ticket loaded from the jump box, and the moves open
 // to it.
 type jumpedMsg struct {
+	src *source
 	t   ticket.Ticket
 	trs []ticket.Transition
 }
@@ -85,45 +87,79 @@ func (m *Model) jumpTo(text string) tea.Cmd {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	id, err := m.prov.Resolve(text)
+	src, id, err := m.resolve(text)
 	if err != nil {
 		m.notice = err.Error()
 		return nil
 	}
 	for i, tab := range m.tabs {
-		if strings.EqualFold(tab.t.ID, id) || strings.EqualFold(tab.t.Key, id) {
+		if tab.src == src && (strings.EqualFold(tab.t.ID, id) || strings.EqualFold(tab.t.Key, id)) {
 			m.activeTab = i
 			return nil
 		}
 	}
-	return m.loadByID(id)
+	return m.loadByID(src, id)
+}
+
+// resolve finds the ticket that text names: its source and its ID. A
+// source that owns the text is asked first (provider.Owner), then the
+// source of what is on screen, then the others in order. Without the
+// first, a platform that takes any key of letters and a number would
+// claim a ticket that another source holds. The error is the first
+// source's.
+func (m *Model) resolve(text string) (*source, string, error) {
+	shown := m.shownSource()
+	var order []*source
+	for _, src := range m.sources {
+		if o, ok := src.prov.(provider.Owner); ok && o.Owns(text) {
+			order = append(order, src)
+		}
+	}
+	order = append(order, shown)
+	order = append(order, m.sources...)
+	var first error
+	asked := map[*source]bool{}
+	for _, src := range order {
+		if asked[src] {
+			continue
+		}
+		asked[src] = true
+		id, err := src.prov.Resolve(text)
+		if err == nil {
+			return src, id, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return nil, "", first
 }
 
 // loadByID loads a ticket that no queue has supplied, and shows it in a
 // tab once it has loaded.
-func (m *Model) loadByID(id string) tea.Cmd {
+func (m *Model) loadByID(src *source, id string) tea.Cmd {
 	return m.start("Loading "+id, ops.Wait, func(ctx context.Context) (tea.Msg, error) {
-		t, trs, err := m.read(ctx, id)
+		t, trs, err := m.read(src, ctx, id)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
-		return jumpedMsg{t: t, trs: trs}, nil
+		return jumpedMsg{src: src, t: t, trs: trs}, nil
 	})
 }
 
 // showLoaded shows a ticket from the jump box in a tab of its own, or in
 // the tab it already has.
 func (m *Model) showLoaded(msg jumpedMsg) {
-	m.warmEditor()
+	m.warmEditor(msg.src)
 	for i, tab := range m.tabs {
-		if tab.t.ID == msg.t.ID {
+		if tab.is(msg.src, msg.t.ID) {
 			tab.set(msg.t)
 			tab.transitions = msg.trs
 			m.activeTab = i
 			return
 		}
 	}
-	tab := &ticketTab{transitions: msg.trs}
+	tab := &ticketTab{src: msg.src, transitions: msg.trs}
 	tab.set(msg.t)
 	m.tabs = append(m.tabs, tab)
 	m.activeTab = len(m.tabs) - 1

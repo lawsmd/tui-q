@@ -12,7 +12,7 @@ import (
 func TestTabsListsTheTicketsOfARunningInterface(t *testing.T) {
 	dir := t.TempDir()
 	var out strings.Builder
-	if err := tabs(&out, dir, nil); err != nil {
+	if err := tabs(&out, []string{dir}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(out.String(), "Tickets open in tq\n"+tabsNotice) || !strings.HasSuffix(out.String(), "\nNo tq is running.\n") {
@@ -32,7 +32,7 @@ func TestTabsListsTheTicketsOfARunningInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := tabs(&out, dir, nil); err != nil {
+	if err := tabs(&out, []string{dir}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := fmt.Sprintf(`
@@ -51,7 +51,7 @@ tq %d
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := tabs(&out, dir, nil); err != nil {
+	if err := tabs(&out, []string{dir}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(out.String(), fmt.Sprintf("\ntq %d\n  no ticket is open\n", os.Getpid())) {
@@ -61,7 +61,7 @@ tq %d
 
 func TestTabsTakesNoArgument(t *testing.T) {
 	var out strings.Builder
-	if err := tabs(&out, t.TempDir(), []string{"DEMO-1"}); err == nil || out.Len() != 0 {
+	if err := tabs(&out, []string{t.TempDir()}, false, []string{"DEMO-1"}); err == nil || out.Len() != 0 {
 		t.Fatalf("err = %v, printed %q", err, out.String())
 	}
 }

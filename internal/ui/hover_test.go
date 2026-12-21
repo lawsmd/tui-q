@@ -105,7 +105,7 @@ func TestRowsAndTabsAreNotLit(t *testing.T) {
 
 func TestWrappedSidebarButtonLightsAsAWhole(t *testing.T) {
 	m := newModel(t, 110, 40)
-	m.actions = []ext.Action{{
+	m.sources[0].actions = []ext.Action{{
 		Name:    "close the ticket and hand it back to the team that raised it",
 		Section: ext.DetailsSection,
 		Run:     func(context.Context, ext.Run) (string, error) { return "", nil },

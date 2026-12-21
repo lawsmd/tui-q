@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lawsmd/tui-q/internal/arrange"
 	"github.com/lawsmd/tui-q/profile"
@@ -39,7 +40,11 @@ const (
 
 // queue is one top-level tab and the tickets its query returned.
 type queue struct {
+	// src is the source the queue belongs to.
+	src *source
 	cfg *profile.Queue
+	// name is the name on the queue's tab.
+	name string
 	// tickets are the tickets of the queue's own query, then the loaded
 	// page of each bucket that has a query of its own. from says where
 	// each came from: the index of the bucket, or fromQueue.
@@ -159,6 +164,8 @@ type line struct {
 	// about is set on the heading of a bucket whose profile has About,
 	// to the index of the bucket plus one.
 	about int
+	// finished says the line belongs to a bucket of finished tickets.
+	finished bool
 }
 
 // sections sorts the tickets of a table with buckets: one list of ticket
@@ -170,8 +177,9 @@ func (q *queue) sections() [][]int {
 }
 
 // lines lists the lines of a table from top to bottom. A table with
-// buckets has a blank line and a heading over each one, and a last section named Other for
-// the tickets that match no bucket.
+// buckets has a blank line and a heading over each one, and then a section
+// named Other for the tickets that match no bucket. The buckets of finished
+// tickets come after that.
 func (q *queue) lines() []line {
 	if len(q.cfg.Buckets) == 0 {
 		out := make([]line, len(q.tickets))
@@ -180,11 +188,24 @@ func (q *queue) lines() []line {
 		}
 		return out
 	}
+	var order, last []int
+	for j, b := range q.cfg.Buckets {
+		if b.Finished {
+			last = append(last, j)
+		} else {
+			order = append(order, j)
+		}
+	}
+	order = append(append(order, len(q.cfg.Buckets)), last...)
+
 	var out []line
-	for j, members := range q.sections() {
-		head := line{ticket: -1, heading: fmt.Sprintf("Other (%d)", len(members))}
+	sections := q.sections()
+	for _, j := range order {
+		members, finished := sections[j], false
+		head := line{ticket: -1, heading: fmt.Sprintf("Other (%d): these match no bucket", len(members))}
 		if j < len(q.cfg.Buckets) {
 			b := q.cfg.Buckets[j]
+			finished = b.Finished
 			head.heading = fmt.Sprintf("%s (%d)", b.Name, len(members))
 			if b.About != "" {
 				head.about = j + 1
@@ -215,12 +236,13 @@ func (q *queue) lines() []line {
 				head.pager, head.prev, head.next = j+1, st.page > 0, more
 			}
 		} else if len(members) == 0 || q.cfg.HideUnmatched {
-			break
+			continue
 		}
+		head.finished = finished
 		// A blank line sets each section off from what is above it.
 		out = append(out, line{ticket: -1}, head)
 		for n, i := range members {
-			out = append(out, line{ticket: i, odd: n%2 == 1})
+			out = append(out, line{ticket: i, odd: n%2 == 1, finished: finished})
 		}
 	}
 	return out
@@ -277,6 +299,7 @@ func (q *queue) scrollSideways(n int) {
 // tableLayers draws a header, then one clickable layer per visible ticket
 // with a menu button at its right end.
 func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
+	src := q.src
 	s := m.styles
 	avail := a.w - 1 - linkWidth - moreWidth
 
@@ -301,11 +324,11 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 	header := make([]string, len(cols))
 	for i, c := range cols {
 		// An icon column is one cell wide and has no heading.
-		if m.icons(c.name) {
+		if m.icons(src, c.name) {
 			header[i] = fit("", c.width)
 			continue
 		}
-		header[i] = fit(m.label(c.name), c.width)
+		header[i] = fit(src.label(c.name), c.width)
 	}
 	gap := strings.Repeat(" ", columnGap)
 	lead := strings.Repeat(" ", 1+linkWidth)
@@ -318,7 +341,7 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 	x := a.x + 1 + linkWidth
 	for i := 0; i < len(cols)-1; i++ {
 		x += cols[i].width
-		if target, _ := q.edge(i); !m.icons(cols[target].name) {
+		if target, _ := q.edge(i); !m.icons(src, cols[target].name) {
 			handle := s.Faint.Render("│ ")
 			layers = append(layers, lipgloss.NewLayer(handle).ID(layerID(idEdge, i)).X(x).Y(a.y).Z(zButton))
 		}
@@ -335,7 +358,11 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 			continue
 		}
 		if ln.ticket < 0 {
-			heading := s.Bucket.Render(fit(" "+ln.heading, a.w))
+			style := s.Bucket
+			if ln.finished {
+				style = style.Foreground(s.Faint.GetForeground())
+			}
+			heading := style.Render(fit(" "+ln.heading, a.w))
 			layers = append(layers, lipgloss.NewLayer(heading).X(a.x).Y(a.y+1+row).Z(zScenery))
 			// The info mark sits at the right end, just left of the pager.
 			if x := a.x + a.w - moreWidth - lipgloss.Width(infoGlyph); ln.about > 0 && x > a.x+2+lipgloss.Width(ln.heading) {
@@ -352,14 +379,31 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 		t := q.tickets[index]
 		cells := make([]string, len(cols))
 		for i, c := range cols {
-			cells[i] = fit(m.cell(t, c.name), c.width)
+			cells[i] = fit(m.cell(src, t, c.name), c.width)
 		}
 		style := s.Row
 		if ln.odd {
 			style = s.RowAlt
 		}
+		if ln.finished {
+			style = style.Foreground(s.Faint.GetForeground())
+		}
 		y := a.y + 1 + row
-		line := style.Render(fit(lead+strings.Join(cells, gap), a.w))
+		line := fit(lead+strings.Join(cells, gap), a.w)
+		if t.Colour == "" {
+			line = style.Render(line)
+		} else {
+			// The key is where its column starts, when the table shows it.
+			at, wide := len(lead), 0
+			for _, c := range cols {
+				if c.name == ticket.FieldKey {
+					wide = c.width
+					break
+				}
+				at += c.width + columnGap
+			}
+			line = tinted(style, line, t.Colour, at, wide)
+		}
 		more := style.Inherit(s.More).Render("  " + moreGlyph + "  ")
 		layers = append(layers,
 			lipgloss.NewLayer(line).ID(layerID(idRow, index)).X(a.x).Y(y).Z(zItem),
@@ -371,6 +415,23 @@ func (q *queue) tableLayers(m *Model, a area) []*lipgloss.Layer {
 		}
 	}
 	return layers
+}
+
+// tinted draws a row of a ticket that has a colour: its first cell is a
+// block of the colour, and the wide cells from at, which hold the key, are
+// written in it. The row is drawn in parts, since a part that ended its own
+// colours would end the background of the row with them.
+func tinted(style lipgloss.Style, line, colour string, at, wide int) string {
+	c := lipgloss.Color(colour)
+	w := lipgloss.Width(line)
+	if w == 0 {
+		return ""
+	}
+	at, end := min(max(at, 1), w), min(max(at, 1)+wide, w)
+	return style.Background(c).Render(" ") +
+		style.Render(ansi.Cut(line, 1, at)) +
+		style.Foreground(c).Render(ansi.Cut(line, at, end)) +
+		style.Render(ansi.Cut(line, end, w))
 }
 
 // arrows is the pair of sideways scroll buttons, moreWidth cells wide. A
@@ -429,10 +490,11 @@ func (q *queue) edge(i int) (target, sign int) {
 // many of the other columns from the left, which is how the table scrolls
 // sideways.
 func (q *queue) columns(m *Model, width, offset int) (cols []column, hidden int) {
+	src := q.src
 	var picked []column
 	first := true
 	for _, name := range m.shown(q) {
-		pinned := name == ticket.FieldTitle || m.icons(name)
+		pinned := name == ticket.FieldTitle || m.icons(src, name)
 		if !pinned && first {
 			pinned, first = true, false
 		}
@@ -442,7 +504,7 @@ func (q *queue) columns(m *Model, width, offset int) (cols []column, hidden int)
 		}
 		picked = append(picked, column{name: name})
 	}
-	widths := m.prefs.View(q.cfg.Name).Widths
+	widths := src.prefs.View(q.cfg.Name).Widths
 	for {
 		cols = append([]column(nil), picked...)
 		used := columnGap * (len(cols) - 1)
@@ -452,17 +514,17 @@ func (q *queue) columns(m *Model, width, offset int) (cols []column, hidden int)
 				flex = i
 				continue
 			}
-			if set, ok := widths[c.name]; ok && !m.icons(c.name) {
+			if set, ok := widths[c.name]; ok && !m.icons(src, c.name) {
 				cols[i].width = max(set, minColumnWidth)
 				used += cols[i].width
 				continue
 			}
 			w := lipgloss.Width(c.name)
-			if m.icons(c.name) {
+			if m.icons(src, c.name) {
 				w = 1
 			}
 			for _, t := range q.tickets {
-				w = max(w, lipgloss.Width(m.cell(t, c.name)))
+				w = max(w, lipgloss.Width(m.cell(src, t, c.name)))
 			}
 			cols[i].width = min(w, maxColumnWidth)
 			used += cols[i].width

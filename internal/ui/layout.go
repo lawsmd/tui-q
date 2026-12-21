@@ -96,6 +96,23 @@ func (m *Model) contentArea() area {
 	return area{x: 0, y: top, w: m.w, h: m.floor() - top}
 }
 
+// quitGlyph is drawn on the button that closes the program.
+const quitGlyph = "X"
+
+// cornerButtons is the right end of the top row: the refresh button, and in
+// the corner the button that closes the program. It also returns where they
+// begin.
+func (m *Model) cornerButtons(w int) ([]*lipgloss.Layer, int) {
+	quit := m.styles.Button.Render(quitGlyph)
+	quitX := w - lipgloss.Width(quit)
+	refresh := m.styles.Button.Render("refresh")
+	refreshX := quitX - 1 - lipgloss.Width(refresh)
+	return []*lipgloss.Layer{
+		lipgloss.NewLayer(refresh).ID(idRefresh).X(refreshX).Z(zItem),
+		lipgloss.NewLayer(quit).ID(idQuit).X(quitX).Z(zItem),
+	}, refreshX
+}
+
 // onlyKey is the key of the ticket on show in a program started on one
 // ticket, or the ID of that ticket until it has loaded.
 func (m *Model) onlyKey() string {
@@ -111,9 +128,8 @@ func (m *Model) onlyKey() string {
 func (m *Model) onlyRow(w int) []*lipgloss.Layer {
 	s := m.styles
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(s.TabRow.Render(blank(w, 1))).Z(zScenery)}
-	button := s.Button.Render("refresh")
-	buttonX := w - lipgloss.Width(button)
-	layers = append(layers, lipgloss.NewLayer(button).ID(idRefresh).X(buttonX).Z(zItem))
+	buttons, buttonX := m.cornerButtons(w)
+	layers = append(layers, buttons...)
 
 	// The jump box takes what the tabs leave. It is kept as a button when
 	// they leave nothing, since it is the way to a ticket no link names.
@@ -152,9 +168,8 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 	s := m.styles
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(s.TabRow.Render(blank(w, 1))).Z(zScenery)}
 
-	button := s.Button.Render("refresh")
-	buttonX := w - lipgloss.Width(button)
-	layers = append(layers, lipgloss.NewLayer(button).ID(idRefresh).X(buttonX).Z(zItem))
+	buttons, buttonX := m.cornerButtons(w)
+	layers = append(layers, buttons...)
 	// A table has a gear beside the refresh button for the settings of the
 	// view: which columns it shows and how.
 	if m.activeTab < 0 && m.queues[m.activeQueue].cfg.Layout == profile.LayoutTable {
@@ -162,14 +177,13 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 		buttonX -= lipgloss.Width(gear) + 1
 		layers = append(layers, lipgloss.NewLayer(gear).ID(idGear).X(buttonX).Z(zItem))
 	}
-
 	// Each tab carries the number of tickets in its queue, in brackets to
 	// keep it apart from the name.
 	names := make([]string, len(m.queues))
 	for i, q := range m.queues {
-		names[i] = q.cfg.Name
+		names[i] = q.name
 		if len(q.tickets) > 0 || !q.loadedAt.IsZero() {
-			names[i] = fmt.Sprintf("%s (%d)", q.cfg.Name, q.count())
+			names[i] = fmt.Sprintf("%s (%d)", q.name, q.count())
 		}
 	}
 
@@ -177,6 +191,17 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 	need := 0
 	for _, name := range names {
 		need += lipgloss.Width(s.Tab.Render(name))
+	}
+	// A queue of a platform that makes tickets has a button for a new one,
+	// where the tabs and the jump button leave room for it. The n key makes
+	// one without it.
+	if _, cr := m.creator(); cr != nil {
+		btn := s.Button.Render("new")
+		room := need + lipgloss.Width(s.Button.Render(jumpButton)) + 1
+		if at := buttonX - lipgloss.Width(btn) - 1; at-1 >= room {
+			buttonX = at
+			layers = append(layers, lipgloss.NewLayer(btn).ID(idNew).X(buttonX).Z(zItem))
+		}
 	}
 	jump, jumpX := m.jumpLayer(buttonX-1, need)
 	if jump != nil {

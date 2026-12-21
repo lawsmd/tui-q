@@ -39,26 +39,30 @@ func (m *Model) showMenu(title string, x, y int, items []menuItem) {
 
 // openMenu opens the context menu of a ticket: by a right-click or
 // middle-click on a row or card, or by a click on the menu button.
-func (m *Model) openMenu(t ticket.Ticket, x, y int) {
+func (m *Model) openMenu(src *source, t ticket.Ticket, x, y int) {
 	items := []menuItem{
-		{"Open", func() tea.Cmd { return m.openTicket(t) }},
+		{"Open", func() tea.Cmd { return m.openTicket(src, t) }},
 	}
 	if t.URL != "" {
 		items = append(items,
-			menuItem{"Open in browser", func() tea.Cmd { return m.openURL(t) }},
+			menuItem{openName(t), func() tea.Cmd { return m.openURL(t) }},
 			menuItem{"Copy link", func() tea.Cmd { return m.copy(t.URL, "link to "+t.Key) }},
 		)
 	}
 	items = append(items,
 		menuItem{"Copy key", func() tea.Cmd { return m.copy(t.Key, t.Key) }},
-		menuItem{"Move to...", func() tea.Cmd { return m.loadTransitions(t, x, y) }},
+		menuItem{"Move to...", func() tea.Cmd { return m.loadTransitions(src, t, x, y) }},
 	)
-	if m.me.ID != "" && !strings.EqualFold(t.Assignee, m.me.Name) {
-		items = append(items, menuItem{"Assign to me", func() tea.Cmd { return m.assign(t, m.me) }})
+	items = append(items, menuItem{"Set priority...", func() tea.Cmd { return m.loadField(src, t, ticket.FieldPriority, x, y) }})
+	// A platform with no account has nobody to give a ticket to.
+	if src.me.ID != "" {
+		if !strings.EqualFold(t.Assignee, src.me.Name) {
+			items = append(items, menuItem{"Assign to me", func() tea.Cmd { return m.assign(src, t, src.me) }})
+		}
+		items = append(items, menuItem{"Assign to...", func() tea.Cmd { m.assignMenu(src, t, x, y); return nil }})
 	}
-	items = append(items, menuItem{"Assign to...", func() tea.Cmd { m.assignMenu(t, x, y); return nil }})
-	for _, i := range m.actionsFor(t) {
-		items = append(items, menuItem{m.actions[i].Name, func() tea.Cmd { return m.runAction(m.actions[i], t) }})
+	for _, i := range m.actionsFor(src, t) {
+		items = append(items, menuItem{src.actions[i].Name, func() tea.Cmd { return m.runAction(src, src.actions[i], t) }})
 	}
 	m.showMenu(t.Key, x, y, items)
 }
@@ -120,4 +124,14 @@ func (m *Model) menuLayers() []*lipgloss.Layer {
 		layers = append(layers, lipgloss.NewLayer(item).ID(layerID(idMenuItem, n)).X(x+1).Y(y+2+i).Z(zMenuItem))
 	}
 	return layers
+}
+
+// openName names the control that opens the link of a ticket. A ticket
+// kept in a file on this machine has the file as its link, and the file
+// opens in the program for its type.
+func openName(t ticket.Ticket) string {
+	if strings.HasPrefix(t.URL, "file:") {
+		return "Open file"
+	}
+	return "Open in browser"
 }

@@ -1,0 +1,41 @@
+# The profile of "tq all", which shows the local tickets of every project
+# on the machine together.
+
+[provider]
+kind = "local"
+
+[[queue]]
+name = "All tickets"
+query = "state=open"
+columns = ["project", "key", "title", "status", "priority", "tags", "updated"]
+
+[[queue]]
+name = "Priorities"
+query = "state=open"
+layout = "board"
+group_by = "priority"
+lanes = ["1", "2", "3", "4", "5"]
+card = ["key", "title", "project", "status"]
+# The same tickets as All tickets, so "tq all order" leaves the board out.
+order = false
+
+[ticket]
+main = ["title", "body"]
+sidebar = ["project", "status", "priority", "tags", "created", "updated"]
+comments = true
+# The description is edited in place.
+body = "slate"
+
+[fields.tags]
+type = "list"
+label = "Tags"
+
+[fields.body]
+label = "Description"
+
+# Open, or done for a ticket whose status its project counts as finished.
+[fields.state]
+label = "State"
+
+[fields.project]
+label = "Project"

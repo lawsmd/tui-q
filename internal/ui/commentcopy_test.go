@@ -102,7 +102,7 @@ func TestNarrowCommentKeepsItsTitleAndDropsTheControl(t *testing.T) {
 	tab := m.tabs[m.activeTab]
 	for w := 8; w <= 60; w++ {
 		tab.main = nil
-		lines, labels := tab.mainLines(m, w)
+		lines, labels := tab.mainLines(m, w, false)
 		for _, l := range labels {
 			if !l.copies {
 				continue
@@ -122,7 +122,7 @@ func TestNarrowCommentKeepsItsTitleAndDropsTheControl(t *testing.T) {
 		}
 	}
 	tab.main = nil
-	_, labels := tab.mainLines(m, ruleIndent+2+minCommentTitle+len(copyControl)+1)
+	_, labels := tab.mainLines(m, ruleIndent+2+minCommentTitle+len(copyControl)+1, false)
 	for _, l := range labels {
 		if l.copies {
 			t.Error("a border with no room for the title and the control has the control")

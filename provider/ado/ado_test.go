@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +30,7 @@ func item(id int, title string, extra string) string {
 	  "System.Title": "` + title + `",
 	  "System.State": "New",
 	  "System.WorkItemType": "Bug",
-	  "System.AssignedTo": {"displayName": "Sam Example", "uniqueName": "sam@example.com"},
+	  "System.AssignedTo": {"displayName": "Sam Example", "uniqueName": "sam@example.com", "id": "id-sam"},
 	  "System.CreatedDate": "2026-03-04T09:15:00.123Z",
 	  "System.ChangedDate": "2026-03-05T10:00:00Z"` + extra + `}}`
 }
@@ -121,7 +122,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		  "createdBy": {"displayName": "Alex Example"}, "createdDate": "2026-03-04T11:00:00Z"},
 		  {"text": "Thanks @<0000-42>", "format": "markdown",`+map[bool]string{true: `
 		  "renderedText": "<p>Thanks <a href=\"#\" data-vss-mention=\"version:2.0,0000-42\">@Sam Example</a></p>",`}[rendered]+`
-		  "createdBy": {"displayName": "Alex Example"}, "createdDate": "2026-03-04T12:00:00Z"}]}`)
+		  "createdBy": {"displayName": "Alex Example", "id": "id-alex"}, "createdDate": "2026-03-04T12:00:00Z"}]}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/DEMO/_apis/wit/workItems/7/comments":
 		var body struct{ Text string }
 		json.NewDecoder(r.Body).Decode(&body)
@@ -283,6 +284,9 @@ func TestGetMapsFieldsBodyAndComments(t *testing.T) {
 	if len(got.Comments) != 2 || got.Comments[0].Author != "Alex Example" || got.Comments[0].Body != "Seen it *too*." ||
 		got.Comments[1].Body != "Thanks [@Sam Example](#)" {
 		t.Errorf("comments %+v", got.Comments)
+	}
+	if want := []ticket.User{{ID: "id-alex", Name: "Alex Example"}, {ID: "id-sam", Name: "Sam Example"}}; fmt.Sprint(got.People) != fmt.Sprint(want) {
+		t.Errorf("people %v, want %v", got.People, want)
 	}
 	if _, err := p.Get(context.Background(), "DEMO-7"); err == nil {
 		t.Error("a key that is no number was accepted")

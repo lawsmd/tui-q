@@ -1,0 +1,49 @@
+# The profile of a project with local tickets. The [[queue]], [ticket] and
+# [fields.NAME] tables of the project's .tq/config.toml replace the ones
+# here. The folder of the project is filled in when the profile is loaded.
+
+[provider]
+kind = "local"
+
+[[queue]]
+name = "Tasks"
+query = "state=open"
+columns = ["key", "title", "priority", "tags", "status", "updated"]
+
+[[queue]]
+name = "Board"
+# Every ticket, so that the finished ones have a lane. The lanes are the
+# statuses of the project.
+query = ""
+layout = "board"
+group_by = "status"
+card = ["key", "title", "priority", "tags"]
+# Tasks lists the open tickets, so "tq order" leaves the board out.
+order = false
+
+[[queue]]
+name = "Done"
+query = "state=done"
+order = false
+columns = ["key", "title", "priority", "tags", "status", "updated"]
+
+[ticket]
+main = ["title", "body"]
+sidebar = ["status", "priority", "tags", "created", "updated"]
+comments = true
+# The description is edited in place.
+body = "slate"
+
+[fields.tags]
+type = "list"
+label = "Tags"
+
+[fields.body]
+label = "Description"
+
+# Open, or done for a ticket whose status the project counts as finished.
+[fields.state]
+label = "State"
+
+[fields.project]
+label = "Project"

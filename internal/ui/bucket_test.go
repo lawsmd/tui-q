@@ -34,7 +34,7 @@ func TestBucketsAndTheSingleTabRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
 	drain(t, m, m.Init())
 
@@ -106,7 +106,7 @@ func TestBucketInfoTooltip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
 	drain(t, m, m.Init())
 
@@ -134,5 +134,34 @@ func TestBucketInfoTooltip(t *testing.T) {
 	send(t, m, tea.MouseMotionMsg{X: 0, Y: 0})
 	if strings.Contains(screen(m), "waiting on") {
 		t.Error("the tooltip stays after the mouse leaves the mark")
+	}
+}
+
+// The tickets of a finished bucket are grey and below every other section,
+// wherever the profile lists the bucket.
+func TestAFinishedBucketIsGreyAndLast(t *testing.T) {
+	prof, err := profile.Parse(bucketProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof.Queues[0].Buckets[0].Finished = true
+	m := New(one(prof, fake.New(0)), Options{})
+	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
+	drain(t, m, m.Init())
+
+	var heads []string
+	grey := false
+	for _, ln := range m.queues[0].lines() {
+		if ln.heading != "" {
+			name, _, _ := strings.Cut(ln.heading, " (")
+			heads = append(heads, name)
+			grey = name == "Active"
+		}
+		if (ln.heading != "" || ln.ticket >= 0) && ln.finished != grey {
+			t.Errorf("finished is %v under %q", ln.finished, heads[len(heads)-1])
+		}
+	}
+	if got := strings.Join(heads, ", "); got != "Open, Other, Active" {
+		t.Errorf("sections are %s", got)
 	}
 }

@@ -75,6 +75,10 @@ type Styles struct {
 	// the name set into it.
 	Rule    lipgloss.Style
 	Section lipgloss.Style
+	// Part is a switch between the description of a ticket and the rest
+	// of it, and PartOn the switch of the part on screen.
+	Part   lipgloss.Style
+	PartOn lipgloss.Style
 	// CommentBorder frames one comment, and CommentAuthor names who wrote it.
 	// Both are drawn in the commenter's colour when Commenters has one.
 	CommentBorder lipgloss.Style
@@ -166,6 +170,8 @@ func DefaultStyles() Styles {
 		SubTabRow:    lipgloss.NewStyle().Background(barAlt),
 		SubTab:       lipgloss.NewStyle().Background(chip).Foreground(text).Padding(0, 1),
 		SubTabActive: lipgloss.NewStyle().Background(accent).Foreground(onLight).Bold(true).Padding(0, 1),
+		Part:         lipgloss.NewStyle().Background(chip).Foreground(text).Padding(0, 1),
+		PartOn:       lipgloss.NewStyle().Background(accent).Foreground(onLight).Bold(true).Padding(0, 1),
 		SubTabDrag:   lipgloss.NewStyle().Background(warn).Foreground(onLight).Bold(true).Padding(0, 1),
 		SubTabClose:  lipgloss.NewStyle().Background(chip).Foreground(bad),
 

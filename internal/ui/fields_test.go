@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lawsmd/tui-q/ext"
+	"github.com/lawsmd/tui-q/profile"
 	"github.com/lawsmd/tui-q/provider/fake"
 	"github.com/lawsmd/tui-q/ticket"
 )
@@ -19,9 +20,9 @@ func sidebarText(m *Model) string {
 
 func TestInstanceFieldsFollowTheProfilesOnTheTicketsTheyApplyTo(t *testing.T) {
 	m := newModel(t, 120, 40)
-	profiles := len(m.prof.Ticket.Sidebar)
+	profiles := len(m.sources[0].prof.Ticket.Sidebar)
 	// The profile's sidebar has the labels already.
-	m.fields = []ext.Fields{{
+	m.sources[0].fields = []ext.Fields{{
 		Names:   []string{fake.FieldParent, "labels"},
 		Applies: func(t ticket.Ticket) bool { return t.Type == "Task" },
 	}}
@@ -44,8 +45,8 @@ func TestInstanceFieldsFollowTheProfilesOnTheTicketsTheyApplyTo(t *testing.T) {
 	if strings.Count(out, "Labels") != 1 {
 		t.Fatalf("a field of the profile is drawn again\n%s", out)
 	}
-	if len(m.prof.Ticket.Sidebar) != profiles || len(m.tabs[1].sideFields(m)) != profiles+1 {
-		t.Fatalf("sidebar fields %v, profile's %v", m.tabs[1].sideFields(m), m.prof.Ticket.Sidebar)
+	if len(m.sources[0].prof.Ticket.Sidebar) != profiles || len(m.tabs[1].sideFields(m)) != profiles+1 {
+		t.Fatalf("sidebar fields %v, profile's %v", m.tabs[1].sideFields(m), m.sources[0].prof.Ticket.Sidebar)
 	}
 	// The field can be clicked, as one of the profile's can.
 	clickField(t, m, fake.FieldParent)
@@ -57,7 +58,7 @@ func TestInstanceFieldsFollowTheProfilesOnTheTicketsTheyApplyTo(t *testing.T) {
 
 func TestTicketFieldIsPickedFromASearch(t *testing.T) {
 	m := newModel(t, 120, 40)
-	m.fields = []ext.Fields{{Names: []string{fake.FieldParent}}}
+	m.sources[0].fields = []ext.Fields{{Names: []string{fake.FieldParent}}}
 	clickLayer(t, m, layerID(idRow, 0))
 	key := m.tabs[0].t.Key
 	parent := func() ticket.Value { return stored(t, m, key).Field(fake.FieldParent) }
@@ -94,7 +95,7 @@ func TestTicketFieldIsPickedFromASearch(t *testing.T) {
 	if got := parent(); got.ID != "DEMO-104" || got.Text != "DEMO-104  Webhook retries stop after the first failure" {
 		t.Fatalf("parent = %+v", got)
 	}
-	if out := sidebarText(m); !strings.Contains(out, "DEMO-104  Webhook retries") {
+	if out := sidebarText(m); !strings.Contains(out, "DEMO-104  Webhook") {
 		t.Fatalf("sidebar does not show the parent\n%s", out)
 	}
 
@@ -130,5 +131,41 @@ func TestTicketFieldIsPickedFromASearch(t *testing.T) {
 	clickLayer(t, m, idPickClear)
 	if got := parent(); m.picker != nil || got.String() != "" {
 		t.Fatalf("after clear: box %v, parent %+v", m.picker != nil, got)
+	}
+}
+
+// A click on the label or on any line of the value copies the whole value,
+// also when the sidebar cuts it, and opens no editor.
+func TestAFieldCanCopyItsValueOnAClick(t *testing.T) {
+	m := newModel(t, 120, 40)
+	prof := m.sources[0].prof
+	prof.Fields = map[string]profile.Field{"labels": {Label: "Labels", Copy: true}}
+	clickLayer(t, m, layerID(idRow, 0))
+	m.View()
+	tab := m.tabs[m.activeTab]
+	want := tab.t.Field("labels").String()
+	if want == "" || !strings.Contains(sidebarText(m), "Labels"+copyMark) {
+		t.Fatalf("labels are %q in\n%s", want, sidebarText(m))
+	}
+	clicked := 0
+	for i := 0; i < len(tab.fields); i++ {
+		if tab.fields[i] != "labels" {
+			continue
+		}
+		layer := m.comp.GetLayer(layerID(idField, i))
+		x, y := layer.GetX(), layer.GetY()
+		m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		_, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+		if text, ok := clipboard(cmd); !ok || text != want {
+			t.Errorf("click %d copied %q, want %q", i, text, want)
+		}
+		if m.picker != nil || m.form != nil || m.menu != nil {
+			t.Fatal("the click opened an editor")
+		}
+		clicked++
+		m.View()
+	}
+	if clicked < 2 {
+		t.Errorf("%d lines of the field can be clicked, want its label and its value", clicked)
 	}
 }

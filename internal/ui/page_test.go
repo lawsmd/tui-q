@@ -63,7 +63,7 @@ func TestBucketPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	prov := &counting{Provider: fake.New(0)}
-	m := New(prof, prov, Options{})
+	m := New(one(prof, prov), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
 	drain(t, m, m.Init())
 	q := m.queues[0]
@@ -158,7 +158,7 @@ query = "status=Done"
 	if got := prof.Queues[0].Buckets[1].PageSize; got != profile.DefaultPageSize {
 		t.Fatalf("page size = %d, want the default", got)
 	}
-	m := New(prof, fake.New(0), Options{})
+	m := New(one(prof, fake.New(0)), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 110, Height: 40})
 	drain(t, m, m.Init())
 	out := screen(m)

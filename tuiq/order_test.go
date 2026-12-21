@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lawsmd/tui-q/internal/ui"
 	"github.com/lawsmd/tui-q/profile"
 	"github.com/lawsmd/tui-q/provider/fake"
 )
@@ -48,7 +49,7 @@ func runOrder(t *testing.T, text string, args ...string) (string, error) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = order(&out, prof, fake.New(0), args)
+	err = order(&out, []from{{Source: ui.Source{Profile: prof, Provider: fake.New(0)}, title: "fake"}}, args)
 	return out.String(), err
 }
 

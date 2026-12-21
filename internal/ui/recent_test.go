@@ -44,7 +44,7 @@ func TestRecentQueueListsLatestChangeFirstAPageAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	prov := fake.New(0)
-	m := New(prof, prov, Options{})
+	m := New(one(prof, prov), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
 	drain(t, m, m.Init())
 	m.activeQueue = 1
@@ -60,12 +60,12 @@ func TestRecentQueueListsLatestChangeFirstAPageAtATime(t *testing.T) {
 		}
 	}
 	// The time of the change stays when dates are shown without times.
-	m.prefs.DateOnly = true
+	m.sources[0].prefs.DateOnly = true
 	stamp := q.tickets[0].Field(provider.FieldTouched).String()
 	if len(stamp) != 16 || !strings.Contains(screen(m), stamp) {
 		t.Fatalf("with dates only, the screen lacks the time %q\n%s", stamp, screen(m))
 	}
-	m.prefs.DateOnly = false
+	m.sources[0].prefs.DateOnly = false
 
 	clickLayer(t, m, layerID(idPageNext, 0))
 	if got := strings.Join(keysShown(q), " "); got != "DEMO-106 DEMO-112" {
@@ -93,7 +93,7 @@ func TestRecentQueueLeftOutWithoutHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(prof, historyless{fake.New(0)}, Options{})
+	m := New(one(prof, historyless{fake.New(0)}), Options{})
 	if len(m.queues) != 1 || m.queues[0].cfg.Name != "Work" {
 		t.Fatalf("queues %d", len(m.queues))
 	}

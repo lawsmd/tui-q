@@ -20,7 +20,7 @@ func newLinks(t *testing.T, id string, w, h int) *Model {
 		t.Fatal(err)
 	}
 	prof.Ticket.Links = true
-	m := New(prof, fake.New(0), Options{Ticket: id})
+	m := New(one(prof, fake.New(0)), Options{Ticket: id})
 	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 	drain(t, m, m.Init())
 	return m
@@ -41,9 +41,11 @@ func TestLinkedTicketsAreListedUnderWhatTheyAre(t *testing.T) {
 	if strings.Count(out, "blocks") != 1 {
 		t.Errorf("the relation is not written once for the tickets that share it\n%s", out)
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "DEMO-107") && !strings.Contains(line, "Waiting") {
-			t.Errorf("the line of a linked ticket lacks its status: %q", line)
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "DEMO-107") && !strings.Contains(line, "Waiting") &&
+			(i+1 == len(lines) || !strings.Contains(lines[i+1], "Waiting")) {
+			t.Errorf("a linked ticket is shown without its status: %q", line)
 		}
 	}
 	for i := range 3 {

@@ -54,7 +54,7 @@ func TestClickOnAPictureOpensItsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, size := range [][2]int{{110, 60}, {70, 80}} {
-		m := New(prof, fake.New(0), Options{Ticket: fake.PictureTicket, Files: attach.Open(t.TempDir())})
+		m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{Ticket: fake.PictureTicket})
 		var opened []string
 		m.openFile = func(path string) error {
 			opened = append(opened, path)
@@ -101,11 +101,11 @@ func TestOnlyAPictureCanBeOpened(t *testing.T) {
 		{ID: "3", Name: "drawing.svg", MIME: "image/svg+xml"},
 	}}
 	for id, want := range map[string]bool{"1": true, "2": false, "3": false, "4": false} {
-		if got := m.canOpen(tk, id); got != want {
+		if got := m.canOpen(m.sources[0], tk, id); got != want {
 			t.Errorf("canOpen(%s) = %v, want %v", id, got, want)
 		}
 	}
-	if m.openAttachment(tk, "2") != nil {
+	if m.openAttachment(m.sources[0], tk, "2") != nil {
 		t.Error("a program file was given a command to open it")
 	}
 }

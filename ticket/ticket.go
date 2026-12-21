@@ -99,6 +99,32 @@ type Ticket struct {
 	// Editable describes the fields the platform lets the user change on
 	// this ticket. Only a ticket loaded in full has it.
 	Editable []FieldSpec
+
+	// People are the people taking part in the ticket, with the IDs a
+	// mention in a comment names: whoever wrote a comment, the most recent
+	// first, then whoever the ticket is assigned to or was reported by and
+	// whoever its text mentions. Each is listed once. Only a ticket loaded
+	// in full has them.
+	People []User
+
+	// Colour marks the group a ticket belongs to, as "#rrggbb", where a
+	// platform shows tickets of several groups together and each group has
+	// a colour of its own. It is empty for a ticket with none. A row and a
+	// card show it beside the key.
+	Colour string
+}
+
+// AddPerson adds u to People unless it has no ID or name, or is listed.
+func (t *Ticket) AddPerson(u User) {
+	if u.ID == "" || u.Name == "" {
+		return
+	}
+	for _, p := range t.People {
+		if p.ID == u.ID {
+			return
+		}
+	}
+	t.People = append(t.People, u)
 }
 
 // Link ties a ticket to another ticket.
@@ -153,6 +179,20 @@ type Attachment struct {
 	MIME string
 	// Size is in bytes, or 0 when the platform does not give one.
 	Size int64
+	// InText is the Markdown that shows the file in a body the provider
+	// gives as it is kept, such as "![map](map.png)". It is empty when the
+	// body holds Ref.
+	InText string
+}
+
+// NameFiles returns body with the Ref of each file in place of its InText.
+func NameFiles(body string, files []Attachment) string {
+	for _, a := range files {
+		if a.InText != "" {
+			body = strings.ReplaceAll(body, a.InText, a.Ref())
+		}
+	}
+	return body
 }
 
 // imageTypes are the media types of the pictures tui-q shows, with the
@@ -229,6 +269,10 @@ const (
 	// KindRichText is formatted text. It can be written from plain
 	// paragraphs, which drops any formatting the old value had.
 	KindRichText = "richtext"
+	// KindMarkdown is text the platform keeps as Markdown, which can be
+	// written back as it was read with nothing lost. A provider gives it
+	// to the body of a ticket that can be edited in place.
+	KindMarkdown = "markdown"
 	KindNumber   = "number"
 	// KindSelect takes one of Options and KindMulti any number of them.
 	KindSelect = "select"
