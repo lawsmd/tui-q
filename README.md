@@ -50,6 +50,11 @@ come the people the platform finds: Jira searches the people who can see the tic
 Azure DevOps the organisation's users. The platform is asked once for each name typed,
 and a blank `@` asks it nothing when the ticket or the file has someone to offer.
 
+Typing the name of an emoji between colons, as in `:tada:`, puts the emoji in the text,
+here and in a description edited in place. The names are the ones GitHub and Slack use.
+A colon and two characters list the emoji that fit, and `ctrl+z` straight after brings
+the name back as typed. The comment holds the emoji itself, so every platform shows it.
+
 The box is a [slate](https://github.com/lawsmd/slate) editor. It needs Microsoft Edge or
 Chrome on the machine.
 
