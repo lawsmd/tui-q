@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -22,43 +21,6 @@ func (m *Model) actionsFor(src *source, t ticket.Ticket) []int {
 		}
 	}
 	return out
-}
-
-// actionKey runs the action of the ticket on screen that has the key k. A
-// menu that is open keeps the key from it: the click it waits for may be
-// about something else.
-func (m *Model) actionKey(k string) tea.Cmd {
-	if m.activeTab < 0 || m.menu != nil {
-		return nil
-	}
-	tab := m.tabs[m.activeTab]
-	for _, i := range m.actionsFor(tab.src, tab.t) {
-		if a := tab.src.actions[i]; a.Key == k {
-			return m.runAction(tab.src, a, tab.t)
-		}
-	}
-	return nil
-}
-
-// actionHint names the keys of the actions offered for the ticket on
-// screen, for the status bar. While a comment or the description has the
-// keyboard, the hint starts with the key that gives it back.
-func (m *Model) actionHint() string {
-	if m.activeTab < 0 {
-		return ""
-	}
-	tab := m.tabs[m.activeTab]
-	var keys []string
-	for _, i := range m.actionsFor(tab.src, tab.t) {
-		if a := tab.src.actions[i]; a.Key != "" {
-			keys = append(keys, a.Key+": "+a.Name)
-		}
-	}
-	hint := strings.Join(keys, "  ")
-	if hint != "" && (m.composer != nil && m.composer.writing || m.body != nil && m.body.writing) {
-		hint = "esc, then " + hint
-	}
-	return hint
 }
 
 // runAction starts an action on a ticket. When the action has questions,

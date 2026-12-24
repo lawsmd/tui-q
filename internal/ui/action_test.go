@@ -147,50 +147,6 @@ func TestStatusBarShowsTheStepOfARunningAction(t *testing.T) {
 	}
 }
 
-// The status bar names the key of an action while the action is offered.
-// The key does nothing in a queue, under an open menu, or for a ticket the
-// action does not apply to.
-func TestActionKeyRunsInTheTicketView(t *testing.T) {
-	m := newModel(t, 110, 30)
-	ran := 0
-	offered := true
-	m.sources[0].actions = []ext.Action{{
-		Name: "close it", Key: "v",
-		Applies: func(ticket.Ticket, ticket.User) bool { return offered },
-		Run:     func(context.Context, ext.Run) (string, error) { ran++; return "", nil },
-	}}
-	press := func() { send(t, m, tea.KeyPressMsg{Code: 'v', Text: "v"}) }
-	press()
-	if ran != 0 || strings.Contains(screen(m), "v: close it") {
-		t.Fatalf("in the queue: %d runs\n%s", ran, screen(m))
-	}
-	clickLayer(t, m, layerID(idRow, 0))
-	if !strings.Contains(screen(m), "v: close it") {
-		t.Fatalf("the status bar does not name the key\n%s", screen(m))
-	}
-	checkFrames(t, m, "ticket with the key of an action")
-	m.showMenu("menu", 5, 5, []menuItem{{label: "something"}})
-	press()
-	if ran != 0 {
-		t.Fatal("the key ran under an open menu")
-	}
-	m.menu = nil
-	press()
-	if ran != 1 {
-		t.Fatalf("%d runs", ran)
-	}
-	offered = false
-	press()
-	if ran != 1 || strings.Contains(screen(m), "v: close it") {
-		t.Fatalf("an action that is not offered: %d runs\n%s", ran, screen(m))
-	}
-	for _, k := range "cenoqr" {
-		if ext.FreeKey(string(k)) {
-			t.Errorf("%q is free, and the interface uses it", k)
-		}
-	}
-}
-
 // An action placed under a sidebar section has its button there and not in
 // the row over the title. One placed under a section the ticket does not
 // show stays in the row.

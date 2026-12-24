@@ -65,7 +65,10 @@ type ticketTab struct {
 	// the main column, and sideX the screen column it started at in the
 	// last frame. sideX is 0 when the sidebar is not beside the main column.
 	sideOffset int
-	sideX      int
+	// sideFoot is the first line of the buttons that end the sidebar, or 0
+	// when it ends with something else.
+	sideFoot int
+	sideX    int
 	// mainArea and sideArea are where the scrolling columns were in the
 	// last frame: the main column, or the whole body when the sidebar is
 	// not beside it, and the sidebar when it is. Text selected with the
@@ -303,7 +306,24 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	sw := tab.sideWidth(m)
 	right, rightLabels := tab.sidebarLines(m, sw)
 	tab.sideArea = area{tab.sideX, c.y, sw, c.h}
-	tab.sideOffset = column(tab.sideArea, right, rightLabels, tab.sideOffset)
+	fields := tab.sideArea
+	if first := tab.sideFoot; first > 0 && len(right) > c.h {
+		// The buttons at the end stay at the foot of the pane, under a
+		// blank row, and the lines over them scroll.
+		foot := right[first : len(right)-1]
+		if rows := c.h - len(foot) - 1; rows >= minColumnRows {
+			var footLabels []labelLine
+			for _, l := range rightLabels {
+				if l.line >= first {
+					l.line -= first
+					footLabels = append(footLabels, l)
+				}
+			}
+			column(area{tab.sideX, c.y + rows + 1, sw, len(foot)}, foot, footLabels, 0)
+			fields.h, right = rows, right[:first-1]
+		}
+	}
+	tab.sideOffset = column(fields, right, rightLabels, tab.sideOffset)
 	return layers
 }
 
@@ -737,7 +757,12 @@ func (tab *ticketTab) sidebarLines(m *Model, w int) ([]string, []labelLine) {
 		}
 		lines = append(lines, "")
 	}
+	fields := len(lines)
 	lines, labels = tab.sideButtons(m, ext.DetailsSection, w, lines, labels)
+	tab.sideFoot = 0
+	if len(lines) > fields && !tab.showsLinks(m) {
+		tab.sideFoot = fields
+	}
 	return tab.linkLines(m, w, lines, labels)
 }
 

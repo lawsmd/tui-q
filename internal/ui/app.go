@@ -1134,9 +1134,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.editBody()
 	case "n":
 		return m.newTicket()
-	default:
-		// ext.FreeKey lists the letters above: an action cannot have one.
-		return m.actionKey(k)
 	}
 	return nil
 }

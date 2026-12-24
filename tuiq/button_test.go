@@ -1,6 +1,7 @@
 package tuiq
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +20,6 @@ const buttonConfig = `statuses = ["Waiting", "To look at", "Looked at"]
 [[button]]
 name = "Seen it"
 status = "Looked at"
-key = "v"
 `
 
 const buttonList = `# A note between the tickets.
@@ -60,8 +60,8 @@ func where(screen, text string) (x, y int, ok bool) {
 
 // TestButtonSetsTheStatus takes a ticket through the interface as the
 // program builds it, for a ticket in the list and for one in a file of its
-// own: a click on the button, or its key, sets the status and the time of
-// the change and leaves the rest of the text as it was.
+// own: a click on the button sets the status and the time of the change and
+// leaves the rest of the text as it was.
 func TestButtonSetsTheStatus(t *testing.T) {
 	// The comment by "agent" is not one of the person at the keyboard.
 	byAgent := "[[%scomment]]\nat = 2026-03-01T09:00:00Z\nby = \"agent\"\nbody = \"\"\"\nReady.\n\"\"\"\n"
@@ -69,14 +69,13 @@ func TestButtonSetsTheStatus(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		inFile   bool
-		key      bool
 		comments string
 		warned   bool
 	}{
-		{"click, list", false, false, "\n" + byAgent + byMe, false},
-		{"key, list", false, true, "\n" + byAgent, true},
-		{"click, file", true, false, "\n" + byAgent, true},
-		{"key, file", true, true, "\n" + byAgent + byMe, false},
+		{"list, with a comment of mine", false, "\n" + byAgent + byMe, false},
+		{"list, without one", false, "\n" + byAgent, true},
+		{"file, with a comment of mine", true, "\n" + byAgent + byMe, false},
+		{"file, without one", true, "\n" + byAgent, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home(t)
@@ -119,15 +118,11 @@ func TestButtonSetsTheStatus(t *testing.T) {
 			})
 			click("Look at the gate")
 			run.until(t, func() bool { return strings.Contains(screen(), "Ready.") })
-			if out := screen(); !strings.Contains(out, "Seen it") || !strings.Contains(out, "v: Seen it") {
-				t.Fatalf("the ticket has no button, or the foot does not name its key\n%s", out)
+			if out := screen(); !strings.Contains(out, "Seen it") {
+				t.Fatalf("the ticket has no button\n%s", out)
 			}
 
-			if c.key {
-				run.give(tea.KeyPressMsg{Code: 'v', Text: "v"})
-			} else {
-				click("Seen it")
-			}
+			click("Seen it")
 			run.until(t, func() bool { return strings.Contains(screen(), "Set NOTES-1 to Looked at") })
 			out := screen()
 			if strings.Contains(out, "Seen it") {
@@ -157,6 +152,113 @@ func TestButtonSetsTheStatus(t *testing.T) {
 			// The queue was read again: the ticket is finished there now.
 			run.give(tea.KeyPressMsg{Code: tea.KeyEscape})
 			run.until(t, func() bool { return !strings.Contains(screen(), "Look at the gate") })
+		})
+	}
+}
+
+// TestButtonIsAtTheFootOfTheSidebar opens a ticket in a wide window that
+// holds the whole sidebar, in one too short for it and in a narrow one,
+// where the sidebar is over the description. The button is under the last
+// field, nothing of the sidebar is under the button, and one click on it
+// sets the status.
+func TestButtonIsAtTheFootOfTheSidebar(t *testing.T) {
+	for _, size := range []struct {
+		w, h  int
+		short bool
+	}{{130, 50, false}, {120, 20, true}, {70, 50, false}} {
+		t.Run(fmt.Sprintf("%dx%d", size.w, size.h), func(t *testing.T) {
+			home(t)
+			dir := project(t, "notes")
+			store := filepath.Join(dir, storeFolder)
+			if err := os.MkdirAll(filepath.Join(store, "tickets"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(store, "tickets", "NOTES-1.md")
+			view := "\n[ticket]\nmain = [\"title\", \"body\"]\nsidebar = [\"status\", \"priority\", \"created\", \"updated\"]\n"
+			for file, text := range map[string]string{
+				filepath.Join(store, "config.toml"): buttonConfig + view,
+				path:                                strings.Replace(buttonFile, "%s", "", 1),
+			} {
+				if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src, err := localSource(dir, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src.keep()
+			m := ui.New([]ui.Source{src.Source}, ui.Options{Poll: 5 * time.Millisecond})
+			run := &loop{m: m, queue: []tea.Cmd{m.Init()}}
+			run.give(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+			screen := func() string { return ansi.Strip(m.View().Content) }
+			click := func(x, y int) {
+				run.give(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				run.give(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+			}
+			at := func(text string) (int, int) {
+				t.Helper()
+				x, y, ok := where(screen(), text)
+				if !ok {
+					t.Fatalf("no %q on the screen\n%s", text, screen())
+				}
+				return x, y
+			}
+			run.until(t, func() bool {
+				return strings.Contains(screen(), "Look at the gate") && strings.Contains(screen(), "loaded")
+			})
+			click(at("Look at the gate"))
+			// A click while the ticket is read does nothing, as on any button.
+			run.until(t, func() bool {
+				return strings.Contains(screen(), "── Details") && strings.Contains(screen(), " Ready ")
+			})
+
+			side, top := at("── Details")
+			x, y := at("Seen it")
+			if x < side || y <= top {
+				t.Fatalf("the button is at %d,%d, and the sidebar starts at %d,%d\n%s", x, y, side, top, screen())
+			}
+			if strings.Count(screen(), "Seen it") != 1 {
+				t.Fatalf("the button is drawn more than once\n%s", screen())
+			}
+			rows := strings.Split(screen(), "\n")
+			foot := size.h - 2 // the rule of the status bar
+			if size.w < 90 {
+				if _, body := at("The gate"); body < y {
+					t.Fatalf("the description is over the button\n%s", screen())
+				}
+				_, foot = at("── Description")
+			}
+			for _, row := range rows[y+1 : foot] {
+				if under := strings.TrimSpace(ansi.Cut(row, side, size.w)); under != "" {
+					t.Fatalf("%q is under the button\n%s", under, screen())
+				}
+			}
+			if size.short {
+				if y != foot-1 {
+					t.Fatalf("the button is on row %d, and the last row of the pane is %d\n%s", y, foot-1, screen())
+				}
+				if strings.Contains(screen(), "Updated") {
+					t.Fatalf("the window is not too short for the sidebar\n%s", screen())
+				}
+				// The fields scroll, and the button stays.
+				for range 10 {
+					run.give(tea.MouseWheelMsg{X: side + 1, Y: top + 2, Button: tea.MouseWheelDown})
+				}
+				if _, now := at("Seen it"); now != y {
+					t.Fatalf("the button moved from row %d to %d\n%s", y, now, screen())
+				}
+			}
+			if _, last := at("Updated"); last >= y {
+				t.Fatalf("the last field is not over the button\n%s", screen())
+			}
+
+			click(x, y)
+			run.until(t, func() bool { return strings.Contains(screen(), "Set NOTES-1 to Looked at") })
+			data, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(data), "\nstatus = \"Looked at\"\n") {
+				t.Fatalf("the status was not written: %v\n%s", err, data)
+			}
 		})
 	}
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/lawsmd/tui-q/ext"
 	"github.com/lawsmd/tui-q/profile"
 )
 
@@ -65,9 +64,6 @@ type Button struct {
 	Name string `toml:"name"`
 	// Status is the status it sets, one of the statuses of the project.
 	Status string `toml:"status"`
-	// Key is the key that does the same: a letter or digit that
-	// ext.FreeKey allows.
-	Key string `toml:"key"`
 }
 
 // config is everything config.toml can hold: the settings, and the parts
@@ -167,14 +163,6 @@ func readConfig(dir string, view profile.TicketView) (config, error) {
 		b.Status = statuses[at]
 		if b.Name = oneLine(b.Name); b.Name == "" {
 			b.Name = b.Status
-		}
-		if !ext.FreeKey(b.Key) {
-			return fail("button %q has the key %q, and needs a lower-case letter or a digit that tq does not use itself", b.Name, b.Key)
-		}
-		for _, other := range cfg.Buttons[:i] {
-			if other.Key == b.Key {
-				return fail("buttons %q and %q have the same key %q", other.Name, b.Name, b.Key)
-			}
 		}
 	}
 	// The key may be one that a later version of tq knows. The rest of the

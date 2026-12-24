@@ -29,7 +29,9 @@ func (s Settings) Actions() []ext.Action {
 func (b Button) action() ext.Action {
 	return ext.Action{
 		Name: b.Name,
-		Key:  b.Key,
+		// Details is the last section of the sidebar: a local ticket has
+		// no links, whose section would come after it.
+		Section: ext.DetailsSection,
 		Applies: func(t ticket.Ticket, _ ticket.User) bool {
 			return t.Status != "" && !strings.EqualFold(t.Status, b.Status)
 		},
