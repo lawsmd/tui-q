@@ -159,6 +159,27 @@ Every key of `.tq/config.toml` is optional.
 | `done` | The statuses that mean finished. | The last status. |
 | `new` | `"list"` or `"file"`: where `tq` puts a new ticket. | `"list"` |
 
+A `[[button]]` table adds a button to the view of a ticket. A click on it, or its key, sets
+the status of the ticket:
+
+```toml
+[[button]]
+name = "Close"
+status = "Done"
+key = "d"
+```
+
+| Key | Value |
+|---|---|
+| `status` | The status it sets, one of `statuses`. Required. |
+| `key` | A lower-case letter or a digit. Required. Each button has its own, and `c`, `e`, `n`, `o`, `q` and `r` are taken by `tq`. |
+| `name` | The text of the button. The status when left out. |
+
+The button is in the row over the title and in the menu of a row or card. A ticket that has
+the status already is shown without it. The status bar names the key at its right end. After
+the status is set, the status bar says so when the ticket has no comment by the person at the
+keyboard. `tq` reads the buttons when it starts, and `tq all` shows none.
+
 The file may also hold `[[queue]]`, `[ticket]` and `[fields.NAME]` tables, written as in a
 tui-q profile. They replace the queues, the ticket view and the fields `tq` shows by
 default. `tq` reports any other key as an error.

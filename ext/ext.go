@@ -5,6 +5,7 @@ package ext
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/lawsmd/tui-q/provider"
@@ -30,6 +31,11 @@ type Action struct {
 	// of a section not shown for the ticket, puts the button in the row
 	// over the title.
 	Section string
+	// Key is a key that runs the action in the ticket view: one lower-case
+	// letter or digit that FreeKey allows. The status bar names it while
+	// the action is offered. It types text while a comment or a description
+	// is being written. Empty gives the action no key.
+	Key string
 	// Applies reports whether the action is offered for a ticket, given
 	// the signed-in user, whose fields are empty until the interface has
 	// read the account. Nil offers it for every ticket. Two actions with
@@ -52,6 +58,18 @@ type Action struct {
 	// returns is shown in the status bar when it ends; the ticket is then
 	// read again and every queue reloads.
 	Run func(ctx context.Context, r Run) (string, error)
+}
+
+// takenKeys are the letters the interface has a use for itself.
+const takenKeys = "cenoqr"
+
+// FreeKey reports whether a key can be the Key of an action: it is one
+// lower-case letter or digit, and the interface does not use it itself.
+func FreeKey(key string) bool {
+	if len(key) != 1 || strings.Contains(takenKeys, key) {
+		return false
+	}
+	return key[0] >= 'a' && key[0] <= 'z' || key[0] >= '0' && key[0] <= '9'
 }
 
 // Run is what one run of an action is given.

@@ -290,6 +290,20 @@ Every key is optional.
 | `done` | the statuses that mean finished | the last status |
 | `new` | `"list"` or `"file"`, where a new ticket goes | `"list"` |
 
+Each `[[button]]` table adds a button to the view of a ticket that sets its status with one
+click or one key:
+
+```toml
+[[button]]
+name = "Close"
+status = "Done"
+key = "d"
+```
+
+`status` and `key` are required, and `name` is the status when left out. A key is a
+lower-case letter or a digit other than `c`, `e`, `n`, `o`, `q` and `r`. A ticket that has
+the status already is shown without the button. `tq all` shows no buttons.
+
 The file can also hold `[[queue]]`, `[ticket]` and `[fields.NAME]` tables, written as in
 a profile. `[[queue]]` tables replace the three queues, each key of `[ticket]` replaces
 that key of the default ticket view, and a `[fields.NAME]` table adds or replaces a field.

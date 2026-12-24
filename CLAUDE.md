@@ -163,7 +163,11 @@ into this repository.
 - A frame must be exactly the size of the pane. `TestFrameMatchesPaneAtEverySize` checks
   this; extend it when a view is added.
 - An instance action runs through `Model.doAction`, which locks input and shows the
-  steps the action reports. The core never learns what an action does.
+  steps the action reports. The core never learns what an action does. An action with a
+  `Key` runs on that key in the ticket view, and the status bar names it (`actionHint`).
+  A letter given a use of its own in `Model.key` goes in `takenKeys` in `ext` too.
+- The `[[button]]` tables of a local project's `config.toml` are actions made by
+  `Settings.Actions` in `provider/local`, each of which sets a status.
 - A platform whose tickets show files implements `provider.AttachmentReader`, lists the
   files in `Ticket.Attachments`, and writes `Attachment.Ref()` where the body or a comment
   shows one. The ticket view opens pictures only (`Attachment.Image`), and a file is

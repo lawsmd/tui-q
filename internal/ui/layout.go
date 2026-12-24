@@ -363,7 +363,8 @@ func (m *Model) floor() int { return m.h - statusRows }
 // statusBar is the last rows: a rule across the pane, then a line that
 // shows the operation the user is waiting on, or the last failure until it
 // is clicked away, or an operation running in the background, or a summary
-// of what is on screen. The rule takes the colour of the line under it.
+// of what is on screen. Its right end has the number of tickets of a queue,
+// or the keys of the actions offered for a ticket. The rule takes the colour of the line under it.
 func (m *Model) statusBar(w int) *lipgloss.Layer {
 	s := m.styles
 	var left string
@@ -388,7 +389,7 @@ func (m *Model) statusBar(w int) *lipgloss.Layer {
 		left = "Ready"
 	}
 
-	right := ""
+	right := m.actionHint()
 	if m.activeTab < 0 {
 		q := m.queues[m.activeQueue]
 		if !q.loadedAt.IsZero() {
