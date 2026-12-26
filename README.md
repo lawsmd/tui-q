@@ -61,6 +61,11 @@ here and in a description edited in place. The names are the ones GitHub and Sla
 A colon and two characters list the emoji that fit, and `ctrl+z` straight after brings
 the name back as typed. The comment holds the emoji itself, so every platform shows it.
 
+`tab` puts a list item under the one above it and `shift+tab` takes it out again, in both
+editors. The second level of a numbered list shows letters and the third Roman numerals.
+The text itself holds digits, the one form Markdown has. Jira shows letters for them, and
+the ticket view of `tq` shows the digits.
+
 The box is a [slate](https://github.com/lawsmd/slate) editor. It needs Microsoft Edge or
 Chrome on the machine.
 
