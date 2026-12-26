@@ -165,6 +165,11 @@ into this repository.
   this; extend it when a view is added.
 - An instance action runs through `Model.doAction`, which locks input and shows the
   steps the action reports. The core never learns what an action does.
+- The `[[button]]` tables of a local project's `config.toml` are actions made by
+  `Settings.Actions` in `provider/local`, each of which sets a status. Their buttons are at
+  the foot of the sidebar, and they have no keys.
+- When the sidebar is taller than the pane, the buttons that end it stay at the foot of the
+  pane and its other lines scroll above them (`ticketTab.sideFoot`).
 - A platform whose tickets show files implements `provider.AttachmentReader`, lists the
   files in `Ticket.Attachments`, and writes `Attachment.Ref()` where the body or a comment
   shows one. The ticket view opens pictures only (`Attachment.Image`), and a file is

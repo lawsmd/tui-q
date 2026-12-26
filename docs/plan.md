@@ -337,6 +337,10 @@ either editor, so that a switch between the parts closes nothing; deleting and
 archiving a local ticket from the interface; attachments and links on local tickets;
 an order within a priority set by hand.
 
+Also outside the phases: buttons on local tickets. A `[[button]]` table in a project's
+`config.toml` names a status, and is an `ext.Action` that sets it, with its button at the
+foot of the sidebar.
+
 ## Verification
 
 - `go test ./...`: providers against `httptest` servers with invented fixtures; UI tests

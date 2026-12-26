@@ -94,18 +94,21 @@ label = "Area"
 
 func TestSettingsErrors(t *testing.T) {
 	for text, want := range map[string]string{
-		"prefx = \"DEMO\"\n":                   `unknown key "prefx"`,
-		"[ticket]\nsidebars = [\"status\"]\n":  `unknown key "ticket.sidebars"`,
-		"[[queue]]\nname = \"A\"\nqery = \"\"": `unknown key "queue.qery"`,
-		"prefix = \"7up\"\n":                   `prefix "7up" is not letters and digits`,
-		"prefix = \"de-mo\"\n":                 `prefix "de-mo"`,
-		"colour = \"blue\"\n":                  `colour "blue" is not #rrggbb`,
-		"statuses = []\n":                      "statuses is empty",
-		"statuses = [\"A\", \"a\"]\n":          `statuses has "a" more than once`,
-		"statuses = [\"A\", \" \"]\n":          "statuses has an empty status",
-		"done = [\"Shipped\"]\n":               `done has "Shipped", which is not one of the statuses`,
-		"new = \"folder\"\n":                   `new is "folder"`,
-		"name = \n":                            "toml:",
+		"prefx = \"DEMO\"\n":                           `unknown key "prefx"`,
+		"[ticket]\nsidebars = [\"status\"]\n":          `unknown key "ticket.sidebars"`,
+		"[[queue]]\nname = \"A\"\nqery = \"\"":         `unknown key "queue.qery"`,
+		"prefix = \"7up\"\n":                           `prefix "7up" is not letters and digits`,
+		"prefix = \"de-mo\"\n":                         `prefix "de-mo"`,
+		"colour = \"blue\"\n":                          `colour "blue" is not #rrggbb`,
+		"statuses = []\n":                              "statuses is empty",
+		"statuses = [\"A\", \"a\"]\n":                  `statuses has "a" more than once`,
+		"statuses = [\"A\", \" \"]\n":                  "statuses has an empty status",
+		"done = [\"Shipped\"]\n":                       `done has "Shipped", which is not one of the statuses`,
+		"new = \"folder\"\n":                           `new is "folder"`,
+		"[[button]]\nname = \"Close\"\n":               `button 1 has the status ""`,
+		"[[button]]\nstatus = \"Shipped\"\n":           `button 1 has the status "Shipped"`,
+		"[[button]]\nstatus = \"Done\"\nkey = \"d\"\n": `unknown key "button.key"`,
+		"name = \n":                                    "toml:",
 	} {
 		dir := folder(t, "demo", map[string]string{configFile: text})
 		got, err := ReadSettings(dir)
@@ -120,6 +123,21 @@ func TestSettingsErrors(t *testing.T) {
 		if got.Prefix != "DEMO" || got.Name != "demo" || len(got.Statuses) != 3 || got.New != LayoutList {
 			t.Errorf("%q: settings with an error = %+v", text, got)
 		}
+	}
+}
+
+// The text of a button is its status when the settings give none, and the
+// status is written as the project writes it. The guide's example is read.
+func TestButtonsFromConfig(t *testing.T) {
+	dir := folder(t, "demo", map[string]string{configFile: "[[button]]\nstatus = \"done\"\n"})
+	got, err := ReadSettings(dir)
+	if want := []Button{{Name: "Done", Status: "Done"}}; err != nil || !reflect.DeepEqual(got.Buttons, want) {
+		t.Errorf("buttons = %+v, %v, want %+v", got.Buttons, err, want)
+	}
+	dir = folder(t, "demo", map[string]string{configFile: fenced(t, "Settings", "toml")})
+	got, err = ReadSettings(dir)
+	if want := []Button{{Name: "Close", Status: "Done"}}; err != nil || !reflect.DeepEqual(got.Buttons, want) {
+		t.Errorf("the buttons of the guide = %+v, %v, want %+v", got.Buttons, err, want)
 	}
 }
 

@@ -83,13 +83,18 @@ func localSource(dir string, found bool) (from, error) {
 	if err != nil {
 		return from{}, err
 	}
+	// The profile was read from the same file, so it can be read.
+	set, err := local.ReadSettings(dir)
+	if err != nil {
+		return from{}, err
+	}
 	prov := openLocal(dir, found)
 	name := filepath.Base(dir)
 	if projects := prov.Projects(); len(projects) == 1 {
 		name = projects[0].Name
 	}
 	return from{
-		Source:   ui.Source{Name: "local", Profile: prof, Provider: prov, Ref: localRef},
+		Source:   ui.Source{Name: "local", Profile: prof, Provider: prov, Ref: localRef, Actions: set.Actions()},
 		title:    "local tickets of " + name,
 		site:     localSite,
 		settings: localSite + " " + dir,
