@@ -191,14 +191,14 @@ func (m *Model) syncPictures() tea.Cmd {
 		m.pics, m.picsOf, m.picsSrc = map[string]*picture{}, t.ID, src
 	}
 	tab := m.tabs[m.activeTab]
-	c, labels := tab.pictureLabels(m)
+	c, seen, labels := tab.pictureLabels(m)
 	// A picture whose size in cells has changed, as it does when the
 	// terminal reports the size of a cell, needs the lines laid out again.
 	for _, l := range labels {
 		if p := m.pics[l.file]; l.pic && p != nil && p.pic != nil {
 			if w, h := p.pic.Fit(l.room, pictureRows); w != l.w || h != l.h {
 				tab.main = nil
-				c, labels = tab.pictureLabels(m)
+				c, seen, labels = tab.pictureLabels(m)
 				break
 			}
 		}
@@ -207,14 +207,14 @@ func (m *Model) syncPictures() tea.Cmd {
 	// screen of a terminal it draws in, which takes every picture with it.
 	// A picture covered at the same time is drawn again when the cover goes.
 	covered := m.menu != nil || m.form != nil || m.picker != nil || m.w < minWidth || m.h < minHeight
-	view := editor.Rect{X: c.x, Y: c.y, W: c.w, H: c.h}
+	view := editor.Rect{X: seen.x, Y: seen.y, W: seen.w, H: seen.h}
 	placed := map[string]bool{}
 	for _, l := range labels {
 		row := l.line - tab.offset
 		p := m.pics[l.file]
 		if !l.pic {
 			// The line that names a picture has come into view.
-			if p == nil && row >= 0 && row < c.h {
+			if p == nil && seen.contains(c.x, c.y+row) {
 				m.pics[l.file] = &picture{}
 				cmds = append(cmds, m.loadPicture(src, t, l.file))
 			}
@@ -252,21 +252,21 @@ func (m *Model) placePicture(p *picture, whole, view editor.Rect, covered bool) 
 }
 
 // pictureLabels are the lines of the ticket view that name or hold a
-// picture, with the area of the column they are in. The offset of the
-// column is held to its lines first, as it is when the column is drawn.
-func (tab *ticketTab) pictureLabels(m *Model) (area, []labelLine) {
+// picture, with the area of the column they are in and the part of it that
+// a pinned comment box leaves in view. The offset of the column is held to
+// its lines first, as it is when the column is drawn.
+func (tab *ticketTab) pictureLabels(m *Model) (c, view area, labels []labelLine) {
 	col, _ := tab.boxedColumn(m, m.contentArea())
-	c := col.a
+	c, view = col.a, col.view
 	if c.h <= 0 || col.editor {
 		// The editor of a description draws its own pictures.
-		return c, nil
+		return c, view, nil
 	}
 	tab.offset = clamp(tab.offset, 0, len(col.lines)-c.h)
-	var out []labelLine
 	for _, l := range col.labels {
 		if l.file != "" {
-			out = append(out, l)
+			labels = append(labels, l)
 		}
 	}
-	return c, out
+	return c, view, labels
 }

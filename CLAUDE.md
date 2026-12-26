@@ -86,7 +86,8 @@ into this repository.
   (`composerLayers`), and anything new the box needs to show or offer goes there too.
   The rows inside the border hold blank cells of the editor's colour and never text,
   which would wipe out the editor's image. The
-  box scrolls with the ticket, so `placeBox` decides where it is for the frame and for
+  box scrolls with the ticket, and is pinned to the edge of the column when it is written
+  in or holds text, so `placeBox` decides where it is for the frame and for
   the editor alike. `TestCommentBoxFitsEveryPane` checks the box across pane sizes and
   scroll positions.
 - A comment box that leaves the screen is closed by `Model.retire`, off the UI goroutine:

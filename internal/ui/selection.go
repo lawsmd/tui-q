@@ -23,7 +23,7 @@ type selection struct {
 	ax, ay, x, y int
 	// clip is the part of the window the selection may cover: one column
 	// of a ticket, so that a drag down the main column takes nothing of
-	// the sidebar, or the whole pane.
+	// the sidebar or of a comment box pinned to its edge, or the whole pane.
 	clip area
 }
 
@@ -85,7 +85,7 @@ func (m *Model) startSelect(ev hit.Event) {
 func (m *Model) selClip(x, y int) area {
 	if m.activeTab >= 0 && m.activeTab < len(m.tabs) {
 		tab := m.tabs[m.activeTab]
-		for _, col := range []area{tab.mainArea, tab.sideArea} {
+		for _, col := range []area{tab.mainView, tab.mainArea, tab.sideArea} {
 			if col.contains(x, y) {
 				return col
 			}

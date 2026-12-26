@@ -69,8 +69,13 @@ type ticketTab struct {
 	// mainArea and sideArea are where the scrolling columns were in the
 	// last frame: the main column, or the whole body when the sidebar is
 	// not beside it, and the sidebar when it is. Text selected with the
-	// mouse stays in the one it began in.
-	mainArea, sideArea area
+	// mouse stays in the one it began in. mainView is the part of mainArea
+	// that a comment box pinned to the edge of the column leaves to the
+	// ticket, and the same as mainArea without one.
+	mainArea, mainView, sideArea area
+	// boxRows is how many rows the editor of the comment box had when the
+	// box was last placed.
+	boxRows int
 
 	// main caches the rendered main column for one width, with the place
 	// of each clickable label in it. Rendering Markdown on every frame
@@ -174,7 +179,8 @@ func (tab *ticketTab) shows(name string) bool {
 // comments, with a clickable layer over the label of each
 // field that can be changed. In a wide pane the title and the sidebar stay
 // in place while the main column scrolls. In a narrow one the title, the
-// sidebar and the main column scroll as one column.
+// sidebar and the main column scroll as one column. A comment box that is
+// written in or holds text stays in view as the column scrolls (placeBox).
 func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	src := tab.src
 	s := m.styles
@@ -214,7 +220,7 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 	tab.fields, tab.files, tab.sectHits = nil, nil, nil
 	tab.fieldAt = map[string]area{}
 	tab.sideX = 0
-	tab.mainArea, tab.sideArea = area{}, area{}
+	tab.mainArea, tab.mainView, tab.sideArea = area{}, area{}, area{}
 	if body.h <= 0 || body.w <= 0 {
 		return layers
 	}
@@ -288,8 +294,16 @@ func (tab *ticketTab) layers(m *Model, a area) []*lipgloss.Layer {
 		// has among the comments.
 		column(c, col.lines, nil, 0)
 	} else {
-		tab.offset = column(c, col.lines, col.labels, tab.offset)
-		tab.mainArea = c
+		// Beside a pinned box the lines keep the rows they have without it,
+		// and only those in the view are drawn, with what can be clicked in
+		// them.
+		over := col.view.y - c.y
+		tab.offset = column(col.view, col.lines, col.labels, tab.offset+over) - over
+		tab.mainArea, tab.mainView = c, col.view
+		if box.pinned {
+			rows := s.composerLines(c.w, box.all.h-boxBorders)[:box.all.h]
+			layers = append(layers, lipgloss.NewLayer(strings.Join(rows, "\n")).X(box.all.x).Y(box.all.y).Z(zScenery))
+		}
 	}
 	if !col.side {
 		return layers
@@ -315,6 +329,9 @@ type mainCol struct {
 	a      area
 	lines  []string
 	labels []labelLine
+	// view is the part of a where the lines are seen: all of it, or what a
+	// pinned comment box leaves. The lines keep their rows in a.
+	view area
 	// head holds the lines that stay in place over the column, with what
 	// can be clicked in them. A pane too narrow or too short for that has
 	// none, and the title scrolls with the rest.
@@ -334,15 +351,18 @@ type mainCol struct {
 
 // boxedColumn is mainColumn with the comment box in it. The box has its
 // lines among those of the column and scrolls with them, and the labels
-// after it are moved down by its lines.
+// after it are moved down by its lines. A pinned box keeps those lines, and
+// is drawn over the edge of the column that the view leaves out.
 func (tab *ticketTab) boxedColumn(m *Model, a area) (mainCol, boxPlace) {
 	col := tab.mainColumn(m, a)
+	col.view = col.a
 	if col.a.h <= 0 || col.box < 0 {
 		return col, boxPlace{}
 	}
 	at := col.box
 	box := tab.placeBox(m, col.a, len(col.lines), at)
 	if box.on {
+		col.view = box.view
 		col.lines = slices.Concat(col.lines[:at], m.styles.composerLines(col.a.w, box.rows), col.lines[at:])
 		col.labels = slices.Clone(col.labels)
 		for i := range col.labels {

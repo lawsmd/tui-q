@@ -207,6 +207,22 @@ func TestSelectionLeavesTheCommentBoxAsItIs(t *testing.T) {
 	}
 }
 
+func TestSelectionStopsAtAPinnedCommentBox(t *testing.T) {
+	m, eds := newCommenting(t, 110, 24, Options{})
+	openBox(t, m, eds)
+	send(t, m, key('c'))
+	m.View()
+	p, tab := m.composerPlace(), m.tabs[m.activeTab]
+	if !p.pinned || p.all.y == tab.mainArea.y {
+		t.Fatalf("the box is at %+v, want it at the foot of the column", p)
+	}
+	y := p.view.y
+	got := dragOver(t, m, p.view.x+1, y, p.all.x+20, p.all.y+p.all.h-1)
+	if got == "" || strings.Contains(got, composerName) || strings.ContainsAny(got, "╭╰") {
+		t.Errorf("a drag from the ticket over the pinned box copied %q", got)
+	}
+}
+
 func TestSelectionLeavesAPictureAsItIs(t *testing.T) {
 	m, pics := newPictures(t, 110, 60, nil)
 	v := part((*pics)[0])

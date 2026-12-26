@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -266,7 +267,10 @@ func checkBox(t *testing.T, m *Model, b *fakeBox, w, h int, what string) boxPlac
 	if p.line.h > 0 && (r.y != p.line.y+1 || r.x != p.line.x+1 || r.w != p.line.w-2) {
 		t.Fatalf("pane %dx%d %s: editor at %+v is not inside the border at %+v", w, h, what, r, p.line)
 	}
-	if r.h == p.rows && r.y+r.h < h-statusRows && p.line.h > 0 {
+	if p.pinned && p.line.h == 0 {
+		t.Fatalf("pane %dx%d %s: the pinned box has no border above it: %+v", w, h, what, p)
+	}
+	if (p.pinned || r.h == p.rows) && r.y+r.h < h-statusRows && p.line.h > 0 {
 		if row := []rune(lines[r.y+r.h]); len(row) <= r.x+r.w || row[r.x-1] != '╰' || row[r.x+r.w] != '╯' {
 			t.Fatalf("pane %dx%d %s: row %d is not the border under the box: %q", w, h, what, r.y+r.h, lines[r.y+r.h])
 		}
@@ -274,31 +278,87 @@ func checkBox(t *testing.T, m *Model, b *fakeBox, w, h int, what string) boxPlac
 	return p
 }
 
-func TestCommentBoxFitsEveryPane(t *testing.T) {
-	m, eds := newCommenting(t, 110, 30, Options{})
-	b := openBox(t, m, eds)
-	tab := m.tabs[0]
-	for w := minWidth; w <= 160; w += 11 {
-		for h := minHeight; h <= 44; h++ {
-			send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
-			// Idle, at every place the ticket can be scrolled to.
-			for tab.offset = 0; ; tab.offset += 1 + h/3 {
-				at := tab.offset
-				send(t, m, odd{})
-				// A pane with no room for the column has no box to scroll.
-				if p := checkBox(t, m, b, w, h, "idle"); !p.on || tab.offset != at {
-					break
-				}
+// checkPinned checks what checkBox does, and that a box written in or
+// holding text is in view: whole in its place, or pinned to the edge of the
+// column with at least the rows it is owed. Nothing that can be clicked in
+// the ticket lies under it.
+func checkPinned(t *testing.T, m *Model, b *fakeBox, w, h int, what string) boxPlace {
+	t.Helper()
+	p := checkBox(t, m, b, w, h, what)
+	if !p.on {
+		return p
+	}
+	col := m.tabs[0].mainArea
+	keep := pinnedRows(m.composer, col.h)
+	switch {
+	case keep == 0:
+		return p
+	case !p.pinned && p.rect.h != p.rows:
+		t.Fatalf("pane %dx%d %s: the box is cut and not pinned: %+v", w, h, what, p)
+	case p.pinned && (p.rect.h < keep || p.rect.h > p.rows):
+		t.Fatalf("pane %dx%d %s: the pinned box has %d rows, want %d to %d", w, h, what, p.rect.h, keep, p.rows)
+	case p.pinned && p.view.h+p.all.h != col.h, p.pinned && p.view.h < 1:
+		t.Fatalf("pane %dx%d %s: the box at %+v and the view at %+v do not make up the column %+v", w, h, what, p.all, p.view, col)
+	case p.pinned && p.all.y != col.y && p.all.y+p.all.h != col.y+col.h:
+		t.Fatalf("pane %dx%d %s: the pinned box at %+v is not at an edge of the column %+v", w, h, what, p.all, col)
+	}
+	// Everything that can be clicked in the column is five cells wide or more.
+	for y := p.line.y; y <= p.rect.y+p.rect.h; y++ {
+		for x := col.x; x < col.x+col.w; x += 5 {
+			switch kind, _ := splitID(m.at(x, y)); kind {
+			case "", idComment, idCommentSend, idCommentDiscard, idCommentKind:
+			default:
+				t.Fatalf("pane %dx%d %s: cell %d,%d of the box is %q of the ticket", w, h, what, x, y, kind)
 			}
-			// Asked for, the box comes into view with a row to write in.
-			tab.offset = 0
-			send(t, m, key('c'))
-			if p := checkBox(t, m, b, w, h, "writing"); p.line.h == 0 || p.rect.h < 1 || p.rect.h != p.rows {
-				t.Fatalf("pane %dx%d: the box being written in is at %+v", w, h, p)
-			}
-			send(t, m, esc)
 		}
 	}
+	return p
+}
+
+func TestCommentBoxFitsEveryPane(t *testing.T) {
+	// Each width has a model of its own, so the widths are checked at once.
+	for w := minWidth; w <= 160; w += 11 {
+		t.Run(fmt.Sprint(w), func(t *testing.T) {
+			t.Parallel()
+			m, eds := newCommenting(t, 110, 30, Options{})
+			b := openBox(t, m, eds)
+			for h := minHeight; h <= 44; h++ {
+				boxFitsPane(t, m, b, w, h)
+			}
+		})
+	}
+}
+
+// boxFitsPane checks the comment box in one size of pane, idle and written
+// in, at places all down the ticket.
+func boxFitsPane(t *testing.T, m *Model, b *fakeBox, w, h int) {
+	t.Helper()
+	tab := m.tabs[0]
+	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+	// Idle, at every place the ticket can be scrolled to.
+	for tab.offset = 0; ; tab.offset += 1 + h/3 {
+		at := tab.offset
+		send(t, m, odd{})
+		// A pane with no room for the column has no box to scroll.
+		if p := checkBox(t, m, b, w, h, "idle"); !p.on || tab.offset != at {
+			break
+		}
+	}
+	// Asked for, the box comes into view with a row to write in, and stays
+	// there wherever the ticket is scrolled to.
+	tab.offset = 0
+	send(t, m, key('c'))
+	if p := checkPinned(t, m, b, w, h, "asked for"); p.line.h == 0 || p.rect.h < 1 {
+		t.Fatalf("pane %dx%d: the box being written in is at %+v", w, h, p)
+	}
+	for tab.offset = 0; ; tab.offset += 1 + h/3 {
+		at := tab.offset
+		send(t, m, odd{})
+		if checkPinned(t, m, b, w, h, "writing"); tab.offset != at {
+			break
+		}
+	}
+	send(t, m, esc)
 }
 
 func TestCommentBoxIsUnderTheCommentsHeading(t *testing.T) {
@@ -344,6 +404,166 @@ func TestCommentBoxIsUnderTheCommentsHeading(t *testing.T) {
 	send(t, m, tea.MouseWheelMsg{X: 5, Y: 6, Button: tea.MouseWheelDown})
 	if b.rect == top && !b.covered {
 		t.Fatalf("the box stayed at %+v when the ticket was scrolled (it was at %+v in the tall pane)", top, was)
+	}
+}
+
+// ticketRows are the rows of the main column that show the lines of the
+// ticket, by the row of the window each is on.
+func ticketRows(m *Model) map[int]string {
+	lines := strings.Split(screen(m), "\n")
+	tab, p := m.tabs[0], m.composerPlace()
+	rows := map[int]string{}
+	for y := tab.mainView.y; y < tab.mainView.y+tab.mainView.h; y++ {
+		if !p.pinned && (y >= p.rect.y-1 && y <= p.rect.y+p.rect.h) {
+			continue
+		}
+		rows[y] = string([]rune(lines[y])[tab.mainView.x : tab.mainView.x+tab.mainView.w])
+	}
+	return rows
+}
+
+// sameRows checks that every row in both sets shows the same line, and that
+// there are some.
+func sameRows(t *testing.T, what string, before, after map[int]string) {
+	t.Helper()
+	n := 0
+	for y, was := range before {
+		if now, ok := after[y]; ok {
+			if n++; now != was {
+				t.Fatalf("%s: row %d showed %q and shows %q", what, y, was, now)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatalf("%s: no row of the ticket is in view before and after", what)
+	}
+}
+
+func TestCommentBoxStaysInViewWhileTheTicketScrolls(t *testing.T) {
+	const w, h = 110, 24
+	m, eds := newCommenting(t, w, h, Options{})
+	b := openBox(t, m, eds)
+	tab := m.tabs[0]
+	at := func(offset int) boxPlace {
+		t.Helper()
+		tab.offset = offset
+		send(t, m, odd{})
+		return checkPinned(t, m, b, w, h, "scrolling")
+	}
+	send(t, m, key('c'))
+
+	// Above its place the box is at the foot of the column, below it at the
+	// head, and in its place it has its full size.
+	top := at(0)
+	col := tab.mainArea
+	small := pinnedRows(m.composer, col.h)
+	if !top.pinned || top.rect.h != small || top.all.y+top.all.h != col.y+col.h || top.view.y != col.y {
+		t.Fatalf("at the top of the ticket the box is at %+v in %+v, want %d rows at the foot", top, col, small)
+	}
+	place := tab.mainBox
+	if p := at(place); p.pinned || p.rect.h != p.rows || p.line.y != col.y {
+		t.Fatalf("in its place the box is at %+v, want all %d rows", p, p.rows)
+	}
+	end := at(10000)
+	if !end.pinned || end.rect.h != small || end.all.y != col.y || end.view.y+end.view.h != col.y+col.h {
+		t.Fatalf("at the end of the ticket the box is at %+v in %+v, want %d rows at the head", end, col, small)
+	}
+	last := tab.offset
+
+	// Pinned at its small size the box stays where it is, so its image is
+	// not drawn again. The wheel leaves it the keyboard.
+	send(t, m, tea.MouseWheelMsg{X: 5, Y: col.y + col.h - 1, Button: tea.MouseWheelUp})
+	if m.View(); tab.offset != last-wheelStep || b.rect != end.rect || !b.focused {
+		t.Fatalf("a notch up from the end: offset %d to %d, box %+v to %+v, focused=%v", last, tab.offset, end.rect, b.rect, b.focused)
+	}
+
+	// Every line of the ticket can be read past the box.
+	seen := map[int]bool{}
+	total := len(tab.main) + end.rows + boxLines
+	for offset := 0; offset <= last; offset++ {
+		p := at(offset)
+		for row := p.view.y - col.y; row < p.view.y-col.y+p.view.h; row++ {
+			seen[offset+row] = true
+		}
+	}
+	for line := range total {
+		if (line < place || line >= place+end.rows+boxLines) && !seen[line] {
+			t.Errorf("line %d of %d is never in view", line, total)
+		}
+	}
+
+	// Text keeps the box in view without the keyboard. Emptied, it goes back
+	// to its place.
+	b.text = "half a thought"
+	send(t, m, editor.Changed{})
+	send(t, m, esc)
+	if p := at(0); b.focused || !p.pinned {
+		t.Fatalf("holding text without the keyboard: focused=%v box at %+v", b.focused, p)
+	}
+	b.text = ""
+	send(t, m, editor.Changed{})
+	if p := checkBox(t, m, b, w, h, "emptied"); p.pinned || !b.covered {
+		t.Fatalf("emptied: covered=%v box at %+v, want it out of view", b.covered, p)
+	}
+}
+
+func TestAskingForTheCommentBoxLeavesTheTicketWhereItIs(t *testing.T) {
+	const w, h = 110, 18
+	m, eds := newCommenting(t, w, h, Options{})
+	b := openBox(t, m, eds)
+	tab := m.tabs[0]
+	for _, from := range []struct {
+		name   string
+		offset int
+	}{{"above the box", 0}, {"below the box", 10000}} {
+		tab.offset = from.offset
+		send(t, m, odd{})
+		before := ticketRows(m)
+		if p := m.composerPlace(); p.rect.h != 0 {
+			t.Fatalf("%s: the idle box is in view at %+v", from.name, p)
+		}
+		send(t, m, key('c'))
+		if p := checkPinned(t, m, b, w, h, from.name); !p.pinned || !b.focused {
+			t.Fatalf("%s: focused=%v box at %+v, want it pinned", from.name, b.focused, p)
+		}
+		sameRows(t, from.name+", after c", before, ticketRows(m))
+		send(t, m, esc)
+		sameRows(t, from.name+", after esc", before, ticketRows(m))
+
+		// Sent, the box is closed and opens again empty. The ticket gains a
+		// comment, so only a discarded one leaves its lines as they were.
+		send(t, m, key('c'))
+		b.text = "never mind"
+		send(t, m, editor.Changed{})
+		during := ticketRows(m)
+		clickLayer(t, m, idCommentDiscard)
+		b = eds.box(t)
+		sameRows(t, from.name+", after discard", during, ticketRows(m))
+	}
+
+	// An empty box in view comes into view whole.
+	tab.offset = max(tab.mainBox-tab.mainArea.h+3, 0)
+	send(t, m, odd{})
+	if p := m.composerPlace(); p.line.h == 0 {
+		t.Fatalf("the idle box is not in view at %+v", p)
+	}
+	clickLayer(t, m, idComment)
+	if p := checkPinned(t, m, b, w, h, "clicked in its place"); p.pinned || p.rect.h != p.rows {
+		t.Fatalf("clicked in its place the box is at %+v, want all its rows", p)
+	}
+
+	// Holding text and pinned, it takes the keyboard back where it is.
+	b.text = "half a thought"
+	send(t, m, editor.Changed{})
+	tab.offset = max(tab.offset-4, 0)
+	send(t, m, esc)
+	was := m.composerPlace()
+	if !was.pinned {
+		t.Fatalf("scrolled up from its place the box is at %+v, want it pinned", was)
+	}
+	clickLayer(t, m, idComment)
+	if p := m.composerPlace(); !b.focused || p != was {
+		t.Fatalf("focused=%v, box from %+v to %+v", b.focused, was, p)
 	}
 }
 
@@ -446,6 +666,9 @@ func TestCommentBoxGetsUnknownMessagesAndIsCoveredByPopups(t *testing.T) {
 		t.Fatal("a message the model does not know did not reach the box")
 	}
 
+	// The text keeps the box in view when the click takes the keyboard.
+	b.text = "half a thought"
+	send(t, m, editor.Changed{})
 	send(t, m, key('c'))
 	clickLayer(t, m, idMove)
 	if m.menu == nil || !b.covered {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -45,25 +46,30 @@ func (p *fakePicture) Close()                { p.closed = true }
 // turned on in the profile, and returns the pictures the model opens.
 func newPictures(t *testing.T, w, h int, open func(*fakePicture) error) (*Model, *[]*fakePicture) {
 	t.Helper()
+	return newPicturesWith(t, w, h, Options{}, open)
+}
+
+// newPicturesWith is newPictures for a model with more options.
+func newPicturesWith(t *testing.T, w, h int, opts Options, open func(*fakePicture) error) (*Model, *[]*fakePicture) {
+	t.Helper()
 	prof, err := profile.Parse(testProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	prof.Ticket.Pictures = true
 	pics := &[]*fakePicture{}
-	m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), Options{
-		Ticket: fake.PictureTicket,
-		OpenPicture: func(path, _ string) (editor.Picture, error) {
-			p := &fakePicture{path: path}
-			if open != nil {
-				if err := open(p); err != nil {
-					return nil, err
-				}
+	opts.Ticket = fake.PictureTicket
+	opts.OpenPicture = func(path, _ string) (editor.Picture, error) {
+		p := &fakePicture{path: path}
+		if open != nil {
+			if err := open(p); err != nil {
+				return nil, err
 			}
-			*pics = append(*pics, p)
-			return p, nil
-		},
-	})
+		}
+		*pics = append(*pics, p)
+		return p, nil
+	}
+	m := New(one(prof, fake.New(0), Source{Files: attach.Open(t.TempDir())}), opts)
 	send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 	drain(t, m, m.Init())
 	// One more message places the picture that the last one opened.
@@ -142,6 +148,36 @@ func TestPictureFitsEveryPane(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestPictureIsNotDrawnOverAPinnedCommentBox(t *testing.T) {
+	for h := 14; h <= 44; h += 5 {
+		t.Run(fmt.Sprint(h), func(t *testing.T) {
+			t.Parallel()
+			eds := &editors{}
+			m, pics := newPicturesWith(t, 110, 60, Options{OpenEditor: eds.open}, nil)
+			b, tab, p := eds.box(t), m.tabs[0], (*pics)[0]
+			send(t, m, key('c'))
+			send(t, m, tea.WindowSizeMsg{Width: 110, Height: h})
+			met := false
+			for tab.offset = 0; ; tab.offset++ {
+				at := tab.offset
+				send(t, m, odd{})
+				box, v := checkPinned(t, m, b, 110, h, "beside a picture"), part(p)
+				if v.h > 0 && v.y < box.all.y+box.all.h && box.all.y < v.y+v.h {
+					t.Fatalf("offset %d: the picture at %+v is drawn over the box at %+v", at, v, box.all)
+				}
+				// The box cuts a picture that would otherwise be seen further.
+				met = met || box.pinned && v.h > 0 && v.h < p.whole.H && (v.y+v.h == box.all.y || box.all.y+box.all.h == v.y)
+				if tab.offset != at {
+					break
+				}
+			}
+			if !met {
+				t.Error("the picture never reached the box, so nothing was checked")
+			}
+		})
 	}
 }
 

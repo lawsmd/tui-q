@@ -27,6 +27,12 @@ and it grows while it is written in. `ctrl+s`, `ctrl+enter` or `send` on the bor
 posts the comment, `esc` gives the keyboard back to the ticket, and what was typed is
 kept as a draft until it is sent or discarded.
 
+The box stays in view while it is written in or holds text. Scrolled up the ticket, it
+stays at the bottom of the pane with the description above it. Scrolled down, it stays at
+the top with the comments passing under it. It shrinks as the ticket is scrolled away from
+it, to a third of the column or ten rows, and grows again on the way back. `c` leaves the
+ticket where it is, so a comment can be written beside the part it is about.
+
 Each comment already on the ticket has `copy` at the right end of its top border. A
 click puts the text of that comment on the clipboard as Markdown.
 
