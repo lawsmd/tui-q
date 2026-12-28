@@ -19,6 +19,8 @@ var hot = map[string]bool{
 	idField: true, idFile: true, idSection: true, idLink: true, idCommentOrder: true, idCommentCopy: true, idPart: true,
 	idCommentSend: true, idCommentDiscard: true, idCommentKind: true,
 	idMenuItem: true, idFormCancel: true,
+	idCheckNew: true, idCheckAdd: true, idCheckDone: true, idCheckSort: true, idCheckMenu: true,
+	idCheckBox: true, idCheckMore: true,
 	idPickTag: true, idPickItem: true, idPickSave: true, idPickClear: true, idPickCancel: true,
 }
 

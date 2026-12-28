@@ -81,6 +81,10 @@ type queue struct {
 	// of the one that takes the spare width.
 	cols []column
 	flex int
+
+	// list is set on a checklist queue, which holds its items in place of
+	// tickets.
+	list *checklistView
 }
 
 // reading numbers a read of one source of the queue's tickets that is
@@ -252,6 +256,9 @@ func (q *queue) lines() []line {
 // query counts for its total when the platform gave one, and for the page
 // that is loaded otherwise.
 func (q *queue) count() int {
+	if q.list != nil {
+		return q.list.data.Open()
+	}
 	if len(q.cfg.Buckets) == 0 {
 		return len(q.tickets)
 	}
@@ -273,6 +280,9 @@ func (q *queue) count() int {
 
 // layers draws the queue in the layout its profile asks for.
 func (q *queue) layers(m *Model, a area) []*lipgloss.Layer {
+	if q.list != nil {
+		return q.checklistLayers(m, a)
+	}
 	if len(q.tickets) == 0 {
 		text := "No tickets."
 		if q.loading {

@@ -133,6 +133,10 @@ func (m *Model) viewMenu(x, y int) {
 	}
 	q := m.queues[m.activeQueue]
 	src := q.src
+	if q.list != nil {
+		m.checkSettings(x, y)
+		return
+	}
 	check := func(on bool) string {
 		if on {
 			return "[x] "

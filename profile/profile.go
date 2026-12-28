@@ -23,6 +23,9 @@ const EnvOverride = "TQ_PROFILE"
 const (
 	LayoutTable = "table"
 	LayoutBoard = "board"
+	// LayoutChecklist is a list of items kept in a file on this machine,
+	// in buckets made from inside the interface. It reads no tickets.
+	LayoutChecklist = "checklist"
 )
 
 // Profile is one whole profile file.
@@ -71,12 +74,23 @@ type Queue struct {
 	Days int `toml:"days"`
 	// PageSize is how many tickets a recent queue shows at once.
 	PageSize int `toml:"page_size"`
+	// File is the JSON file a checklist keeps its items in. It may start
+	// with ~ and name environment variables. Empty keeps it in the user's
+	// config directory.
+	File string `toml:"file"`
 }
+
+// Checklist reports whether the queue is a checklist, which reads no
+// tickets from the platform.
+func (q *Queue) Checklist() bool { return q.Layout == LayoutChecklist }
 
 // InOrder reports whether "tq order" lists the queue. It does unless the
 // profile says order = false. A recent queue is left out unless the
 // profile says order = true.
 func (q *Queue) InOrder() bool {
+	if q.Checklist() {
+		return false
+	}
 	if q.Order == nil {
 		return !q.Recent
 	}
@@ -275,8 +289,16 @@ func (p *Profile) finish() error {
 		case "":
 			q.Layout = LayoutTable
 		case LayoutTable, LayoutBoard:
+		case LayoutChecklist:
+			if err := q.finishChecklist(); err != nil {
+				return err
+			}
+			continue
 		default:
-			return fmt.Errorf("profile: queue %q: layout must be %q or %q", q.Name, LayoutTable, LayoutBoard)
+			return fmt.Errorf("profile: queue %q: layout must be %q, %q or %q", q.Name, LayoutTable, LayoutBoard, LayoutChecklist)
+		}
+		if q.File != "" {
+			return fmt.Errorf("profile: queue %q: file is for a checklist", q.Name)
 		}
 		if q.Recent {
 			if err := q.finishRecent(); err != nil {
@@ -332,6 +354,21 @@ func (p *Profile) finish() error {
 	case BodyText, BodySlate:
 	default:
 		return fmt.Errorf("profile: [ticket] body %q is not %q or %q", p.Ticket.Body, BodyText, BodySlate)
+	}
+	return nil
+}
+
+// finishChecklist checks a checklist queue. Its buckets and items are made
+// in the interface and kept in its file, so it takes none of the keys that
+// shape a queue of tickets.
+func (q *Queue) finishChecklist() error {
+	switch {
+	case q.Recent:
+		return fmt.Errorf("profile: queue %q: a checklist is not a recent queue", q.Name)
+	case q.Query != "" || len(q.Buckets) > 0 || len(q.Columns) > 0 || q.GroupBy != "" || len(q.Lanes) > 0 || len(q.Card) > 0 || q.HideUnmatched || q.Days != 0 || q.PageSize != 0:
+		return fmt.Errorf("profile: queue %q: a checklist takes only name, layout, file and order", q.Name)
+	case q.Order != nil && *q.Order:
+		return fmt.Errorf("profile: queue %q: tq order lists tickets, and a checklist has none", q.Name)
 	}
 	return nil
 }

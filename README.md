@@ -341,6 +341,30 @@ to a page: the ones whose status, tags or assignee you changed, and the ones ass
 you or taken from you. Buckets with their own query can sit above them. The demo's
 `Recent` tab is one. `docs/plan.md` gives the keys.
 
+A queue with `layout = "checklist"` is a checklist kept on this machine, and reads nothing
+from the platform. `+ bucket` adds a bucket, and the buckets are drawn one under
+another. The heading of each has a switch that shows or hides the items checked off, and
+a switch that sorts its items by when they were added or by when they last changed.
+`+ item` under the last item of a bucket adds one. A click on `[ ]` checks an item off. The `⋮` of an item edits it, adds a note,
+moves it to another bucket or deletes it. An item's notes are a bulleted list under it,
+wrapped to the pane, and a click on a note edits, moves or deletes it. The `⋮` of a
+bucket renames it, moves it up or down or deletes it. Each item records when it was added
+and changed, and can hold further attributes, such as a priority, in the file.
+
+The checklist is one JSON file, which `file` names. It may start with `~` and name
+environment variables, and can sit in a folder another program syncs: every change reads
+the file again before writing it. With no `file` it is kept in the user's config
+directory. The gear `☼` beside `refresh` shows where the file is and copies its path.
+`r` reads it again. `tq order` leaves a checklist out, and `tq check` prints
+how many items it holds and where.
+
+```toml
+[[queue]]
+name = "Todo"
+layout = "checklist"
+file = "~/Documents/tq/todo.json"
+```
+
 ## `tq LINK`
 
 ```

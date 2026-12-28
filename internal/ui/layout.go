@@ -171,8 +171,9 @@ func (m *Model) queueTabRow(w int) (row []*lipgloss.Layer, end, limit int) {
 	buttons, buttonX := m.cornerButtons(w)
 	layers = append(layers, buttons...)
 	// A table has a gear beside the refresh button for the settings of the
-	// view: which columns it shows and how.
-	if m.activeTab < 0 && m.queues[m.activeQueue].cfg.Layout == profile.LayoutTable {
+	// view: which columns it shows and how. A checklist has one that says
+	// where its file is.
+	if m.activeTab < 0 && (m.queues[m.activeQueue].cfg.Layout == profile.LayoutTable || m.queues[m.activeQueue].list != nil) {
 		gear := s.Button.Render(gearGlyph)
 		buttonX -= lipgloss.Width(gear) + 1
 		layers = append(layers, lipgloss.NewLayer(gear).ID(idGear).X(buttonX).Z(zItem))
@@ -391,7 +392,10 @@ func (m *Model) statusBar(w int) *lipgloss.Layer {
 	right := ""
 	if m.activeTab < 0 {
 		q := m.queues[m.activeQueue]
-		if !q.loadedAt.IsZero() {
+		switch {
+		case q.list != nil && !q.loadedAt.IsZero():
+			right = fmt.Sprintf("%d open, read %s", q.count(), q.loadedAt.Format("15:04:05"))
+		case !q.loadedAt.IsZero():
 			right = fmt.Sprintf("%d tickets, loaded %s", q.count(), q.loadedAt.Format("15:04:05"))
 		}
 	}

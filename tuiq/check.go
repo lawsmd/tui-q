@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lawsmd/tui-q/internal/arrange"
+	"github.com/lawsmd/tui-q/internal/checklist"
 	"github.com/lawsmd/tui-q/profile"
 	"github.com/lawsmd/tui-q/provider"
 	"github.com/lawsmd/tui-q/ticket"
@@ -64,6 +65,14 @@ func checkSource(w io.Writer, prof *profile.Profile, prov provider.Provider) err
 
 	firstID := ""
 	for _, q := range prof.Queues {
+		if q.Checklist() {
+			l, err := checklist.Open(q.File).Load()
+			if err != nil {
+				return fmt.Errorf("queue %q: %w", q.Name, err)
+			}
+			fmt.Fprintf(w, "%s (checklist): %d buckets, %d open items, in %s\n", q.Name, len(l.Buckets), l.Open(), q.File)
+			continue
+		}
 		var tickets []ticket.Ticket
 		if !q.OwnQueries() {
 			found, err := arrange.Own(ctx, prov, &q)

@@ -30,6 +30,12 @@ order = false
 columns = ["key", "title", "status", "assignee", "priority", "labels", "updated"]
 
 [[queue]]
+name = "Todo"
+# A checklist kept in a file on this machine. file can name where; with
+# none it is kept in the user's config directory.
+layout = "checklist"
+
+[[queue]]
 name = "Board"
 query = ""
 layout = "board"

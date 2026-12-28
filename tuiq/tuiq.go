@@ -12,9 +12,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lawsmd/tui-q/ext"
+	"github.com/lawsmd/tui-q/internal/checklist"
 	"github.com/lawsmd/tui-q/internal/editor"
 	"github.com/lawsmd/tui-q/internal/session"
 	"github.com/lawsmd/tui-q/internal/ui"
+	"github.com/lawsmd/tui-q/profile"
 
 	// Platforms available to every build.
 	_ "github.com/lawsmd/tui-q/provider/ado"
@@ -151,6 +153,11 @@ func Run(opts ...Option) error {
 	if err != nil {
 		return err
 	}
+	for _, src := range sources {
+		if err := checklistFiles(src.Profile, src.site); err != nil {
+			return err
+		}
+	}
 	if command == "tabs" {
 		// The tabs are read from files on this machine, so the command
 		// needs no credentials and is run before any provider is made.
@@ -210,3 +217,25 @@ func Run(opts ...Option) error {
 // pollEvery is how often the interface asks a provider whose tickets other
 // programs change whether they have.
 const pollEvery = 2 * time.Second
+
+// checklistFiles gives every checklist queue the full path of its file:
+// the one the profile names, with ~ and environment variables filled in,
+// or one in the user's config directory.
+func checklistFiles(prof *profile.Profile, site string) error {
+	for i := range prof.Queues {
+		q := &prof.Queues[i]
+		if !q.Checklist() {
+			continue
+		}
+		var err error
+		if q.File == "" {
+			q.File, err = checklist.DefaultPath(site, q.Name)
+		} else {
+			q.File, err = checklist.Expand(q.File)
+		}
+		if err != nil {
+			return fmt.Errorf("queue %q: file: %w", q.Name, err)
+		}
+	}
+	return nil
+}

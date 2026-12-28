@@ -79,6 +79,9 @@ func order(w io.Writer, sources []from, args []string) error {
 			}
 		}
 	}
+	if len(queues) == 1 && queues[0].Checklist() {
+		return fmt.Errorf("queue %q is a checklist, which holds no tickets", queues[0].Name)
+	}
 	if *name != "" && len(queues) == 0 {
 		return fmt.Errorf("no queue named %q; the queues are %s", *name, strings.Join(names, ", "))
 	}

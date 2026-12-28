@@ -92,20 +92,28 @@ func commentText(c ticket.Comment) string {
 func (m *Model) menuLayers() []*lipgloss.Layer {
 	s := m.styles
 	mn := m.menu
-	visible := clamp(m.floor()-3, 1, len(mn.items))
-	mn.offset = clamp(mn.offset, 0, len(mn.items)-visible)
-	title := mn.title
-	if visible < len(mn.items) {
-		title += fmt.Sprintf("  %d-%d of %d", mn.offset+1, mn.offset+visible, len(mn.items))
-	}
-
-	inner := lipgloss.Width(title)
+	items := 0
 	for _, it := range mn.items {
-		inner = max(inner, lipgloss.Width(it.label))
+		items = max(items, lipgloss.Width(it.label))
 	}
-	inner = min(inner, max(m.w-4, 1))
+	room := max(m.w-4, 1)
+	wrap := min(max(items, menuTitleWidth), room)
+	heads := menuTitle(mn.title, wrap)
+	visible := clamp(m.floor()-2-len(heads), 1, len(mn.items))
+	mn.offset = clamp(mn.offset, 0, len(mn.items)-visible)
+	if visible < len(mn.items) {
+		heads = menuTitle(mn.title+fmt.Sprintf("  %d-%d of %d", mn.offset+1, mn.offset+visible, len(mn.items)), wrap)
+	}
+	inner := items
+	for _, h := range heads {
+		inner = max(inner, lipgloss.Width(h))
+	}
+	inner = min(inner, room)
 	w := inner + 4
-	lines := []string{s.MenuTitle.Render(fit(title, inner))}
+	var lines []string
+	for _, h := range heads {
+		lines = append(lines, s.MenuTitle.Render(fit(h, inner)))
+	}
 	for range visible {
 		lines = append(lines, s.MenuItem.Render(blank(inner, 1)))
 	}
@@ -121,7 +129,7 @@ func (m *Model) menuLayers() []*lipgloss.Layer {
 			style = s.MenuTitle
 		}
 		item := style.Render(fit(" "+mn.items[n].label, w-2))
-		layers = append(layers, lipgloss.NewLayer(item).ID(layerID(idMenuItem, n)).X(x+1).Y(y+2+i).Z(zMenuItem))
+		layers = append(layers, lipgloss.NewLayer(item).ID(layerID(idMenuItem, n)).X(x+1).Y(y+1+len(heads)+i).Z(zMenuItem))
 	}
 	return layers
 }
@@ -134,4 +142,14 @@ func openName(t ticket.Ticket) string {
 		return "Open file"
 	}
 	return "Open in browser"
+}
+
+// menuTitleWidth is the widest a menu's title is drawn before it wraps,
+// unless an item of the menu is wider.
+const menuTitleWidth = 32
+
+// menuTitle is the title of a menu wrapped at spaces to w cells, with any
+// word wider than that cut.
+func menuTitle(title string, w int) []string {
+	return strings.Split(lipgloss.Wrap(title, w, ""), "\n")
 }

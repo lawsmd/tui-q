@@ -194,3 +194,37 @@ func TestTicketBody(t *testing.T) {
 		t.Error("an unknown way to show the body was taken")
 	}
 }
+
+func TestChecklistQueue(t *testing.T) {
+	p, err := Parse(`
+[provider]
+kind = "fake"
+
+[[queue]]
+name = "Todo"
+layout = "checklist"
+file = "~/lists/todo.json"
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := p.Queues[0]
+	if !q.Checklist() || q.InOrder() || q.File != "~/lists/todo.json" || len(q.Columns) != 0 {
+		t.Errorf("checklist queue: %+v", q)
+	}
+	for _, bad := range []string{
+		"query = \"x\"",
+		"columns = [\"title\"]",
+		"recent = true",
+		"order = true",
+		"[[queue.bucket]]\nname = \"a\"\nvalues = [\"b\"]",
+	} {
+		text := "[provider]\nkind = \"fake\"\n[[queue]]\nname = \"Todo\"\nlayout = \"checklist\"\n" + bad + "\n"
+		if _, err := Parse(text); err == nil {
+			t.Errorf("accepted a checklist with %s", bad)
+		}
+	}
+	if _, err := Parse("[provider]\nkind = \"fake\"\n[[queue]]\nname = \"Q\"\nfile = \"x.json\"\n"); err == nil {
+		t.Error("accepted file on a table")
+	}
+}

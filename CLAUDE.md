@@ -59,6 +59,7 @@ into this repository.
 | `internal/ui` | tabs, table, board, context menu, ticket view, status bar |
 | `internal/query` | the `field=value` queries of the fake and local providers |
 | `internal/registry` | the folders on this machine that have local tickets, with a colour each, kept in the configuration directory |
+| `internal/checklist` | the buckets and items of a checklist queue, in a JSON file on this machine |
 | `internal/arrange` | tickets of a queue grouped into buckets or lanes, shared by the interface and `tq order` |
 | `internal/hit` | mouse messages to gestures on layer IDs |
 | `internal/ops` | operation runner behind the status bar |
@@ -257,6 +258,13 @@ into this repository.
   with nothing unsaved takes the new text with `Box.SetText`, and unsaved text is kept
   and the status bar says so. Never set the text of an editor that holds unsaved text.
 - A profile never holds a secret. It names the environment variables that do.
+- A queue with `layout = "checklist"` reads nothing from the platform. Its buckets and
+  items are in one JSON file (`internal/checklist`), which `tuiq` gives its full path
+  before the interface starts. The queue holds a `checklistView` in place of tickets
+  (`internal/ui/checklist.go`). A change goes through `Model.checkChange`, which reads the
+  file, makes the change and writes the file whole, so a change made by a sync or by
+  another `tq` is kept. The file is written at once, outside `Model.start`: it is no
+  request to a platform. `TestChecklistFitsEveryPane` checks its frames.
 - `tq order` tells an LLM agent the order to work in. It prints key, status and title for
   each ticket. Do not add other fields, full ticket loads or writes to it: the agent reads
   and changes tickets through its own access to the platform, and local tickets in

@@ -20,6 +20,7 @@ import (
 	"github.com/lawsmd/tui-q/internal/arrange"
 	"github.com/lawsmd/tui-q/internal/attach"
 	"github.com/lawsmd/tui-q/internal/browser"
+	"github.com/lawsmd/tui-q/internal/checklist"
 	"github.com/lawsmd/tui-q/internal/drafts"
 	"github.com/lawsmd/tui-q/internal/editor"
 	"github.com/lawsmd/tui-q/internal/hit"
@@ -403,7 +404,11 @@ func (m *Model) addQueues(src *source) {
 		if src.prof.Queues[i].Recent && !recent {
 			continue
 		}
-		m.queues = append(m.queues, queue(i))
+		q := queue(i)
+		if q.cfg.Checklist() {
+			q.list = &checklistView{store: checklist.Open(q.cfg.File)}
+		}
+		m.queues = append(m.queues, q)
 	}
 	if len(m.queues) == before {
 		// Every queue is a recent one: show the first, which says why it
@@ -501,6 +506,11 @@ func (m *Model) loadQueue(i int) tea.Cmd { return m.readQueue(i, false) }
 // answer comes.
 func (m *Model) readQueue(i int, quiet bool) tea.Cmd {
 	q := m.queues[i]
+	if q.list != nil {
+		// A checklist is a file on this machine, read at once.
+		m.loadChecklist(q)
+		return nil
+	}
 	src := q.src
 	if !quiet {
 		q.loading = true
@@ -1235,6 +1245,9 @@ func (m *Model) menuFor(ev hit.Event) {
 	if m.activeTab >= 0 {
 		return
 	}
+	if m.checkMenuFor(ev) {
+		return
+	}
 	kind, n := splitID(ev.ID)
 	q := m.queues[m.activeQueue]
 	switch kind {
@@ -1247,6 +1260,11 @@ func (m *Model) menuFor(ev hit.Event) {
 }
 
 func (m *Model) click(ev hit.Event) tea.Cmd {
+	if m.activeTab < 0 && m.only == "" {
+		if cmd, ok := m.checkClick(ev); ok {
+			return cmd
+		}
+	}
 	kind, n := splitID(ev.ID)
 	switch kind {
 	case idQueueTab:
