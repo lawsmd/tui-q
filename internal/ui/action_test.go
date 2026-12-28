@@ -421,3 +421,40 @@ func TestLineFieldScrollsByRows(t *testing.T) {
 		t.Fatalf("a full row and the cursor: %q", g.rows)
 	}
 }
+
+// One click on a sidebar button runs its action while a comment is being
+// written, and after the comment was sent. A comment not sent stays.
+func TestSidebarButtonTakesOneClickFromTheCommentBox(t *testing.T) {
+	for _, size := range [][2]int{{130, 50}, {110, 24}} {
+		for _, sent := range []bool{false, true} {
+			m, eds := newCommenting(t, size[0], size[1], Options{})
+			ran := 0
+			var comments int
+			m.sources[0].actions = []ext.Action{{
+				Name: "looked at", Section: ext.DetailsSection,
+				Run: func(ctx context.Context, r ext.Run) (string, error) {
+					ran++
+					now, err := r.Provider.Get(ctx, r.Ticket.ID)
+					comments = len(now.Comments)
+					return "", err
+				},
+			}}
+			b := openBox(t, m, eds)
+			before := len(m.tabs[0].t.Comments)
+			m.focusComposer(true)
+			b.text = "It is too low."
+			if sent {
+				send(t, m, ctrlS)
+				before++
+			}
+			clickLayer(t, m, layerID(idAction, 0))
+			if ran != 1 || comments != before {
+				t.Errorf("%v, sent %v: %d runs with %d comments, want 1 with %d\n%s", size, sent, ran, comments, before, screen(m))
+			}
+			if !sent && eds.box(t).text != "It is too low." {
+				t.Errorf("%v: the comment not sent is now %q", size, eds.box(t).text)
+			}
+			checkFrames(t, m, "sidebar button beside the comment box")
+		}
+	}
+}

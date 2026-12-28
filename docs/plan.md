@@ -201,9 +201,17 @@ and `ToTicket`, so an instance can build a queue of its own from them.
 - The editor is drawn on a grey of its own (`Styles.ComposerBack`), lighter than a dark
   terminal's own colour.
 - Idle, the editor has three rows. Written in, it has three quarters of the rows of the
-  column, twenty-one at most, and the ticket scrolls until the whole box is in view. The
-  editor is placed over the rows of the box that are in view, and stops drawing when none
-  is.
+  column, twenty-one at most. The editor is placed over the rows of the box that are in
+  view, and stops drawing when none is.
+- A box that is written in or holds text stays in view. When the edge of the column cuts
+  it, the box is drawn whole at that edge in the rows that are left, and in no fewer than
+  a third of the column, between four and ten rows. A column too short for that keeps as
+  many as leave three rows to the ticket. The box keeps its lines in the column, so every
+  line of the ticket can be scrolled past it. A pinned box at its smallest does not move
+  as the ticket scrolls, and its image is not drawn again.
+- The ticket stays still when the box is asked for out of view, and when a box above the
+  lines in view changes height. An empty box that is in view when it is asked for is
+  scrolled to until the whole of it shows.
 - The rows of the editor are drawn as blank cells of the editor's grey. The editor's image
   goes over them, and they clear what the image leaves where the box was before a scroll.
 - In a wide pane too short to keep the title in place over the main column, the title
@@ -328,6 +336,10 @@ One editor is open at a time. Next steps, none started: one slate block that sho
 either editor, so that a switch between the parts closes nothing; deleting and
 archiving a local ticket from the interface; attachments and links on local tickets;
 an order within a priority set by hand.
+
+Also outside the phases: buttons on local tickets. A `[[button]]` table in a project's
+`config.toml` names a status, and is an `ext.Action` that sets it, with its button at the
+foot of the sidebar.
 
 ## Verification
 

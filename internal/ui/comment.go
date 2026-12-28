@@ -23,6 +23,12 @@ import (
 // that line. It is short while it is empty and the keyboard is elsewhere,
 // and grows when it is written in or holds text, whoever put the text there.
 // The editor is placed over the rows that are in view.
+//
+// A box that is written in or holds text stays in view wherever the ticket
+// is scrolled to. Scrolled away from, it shrinks to a smaller size and is
+// pinned at that size to the bottom of the column or to the top, whichever
+// its place has gone past, and the ticket scrolls in the rest of the column.
+// It keeps its lines among those of the column all the while.
 const (
 	// composerIdleRows is the most rows an empty editor has while the
 	// keyboard is elsewhere, and composerRows the most it has otherwise.
@@ -31,6 +37,11 @@ const (
 	// composerSmallRows is the fewest rows a box being written in has,
 	// where the pane has that many.
 	composerSmallRows = 4
+	// composerPinnedRows is the most rows the editor keeps when its place
+	// has scrolled out of view, and pinnedFree the rows of the column left
+	// to the ticket then, where the column has room for both.
+	composerPinnedRows = 10
+	pinnedFree         = 3
 )
 
 // draftDelay is how long after a change the draft is written, so that
@@ -67,8 +78,9 @@ type composer struct {
 	// the changes so that only the newest one writes the draft.
 	changed bool
 	saves   int
-	// reveal says the ticket is to be scrolled until the box is in view,
-	// which happens the next time the box is placed.
+	// reveal says the box has just been given the keyboard. The next time
+	// it is placed, the ticket is scrolled until the whole box is in view if
+	// the box was empty and in view already.
 	reveal bool
 }
 
@@ -314,7 +326,6 @@ func (m *Model) composerOpened(msg composerOpenedMsg) tea.Cmd {
 	}
 	c.box = msg.box
 	c.box.Focus(c.writing)
-	c.reveal = c.writing
 	// The box needs the window's size before it can draw.
 	return tea.Batch(c.box.Init(), c.box.Changes(), c.box.Update(tea.WindowSizeMsg{Width: m.w, Height: m.h}))
 }
@@ -547,9 +558,11 @@ func ticketBody(content area) area {
 // editorRows is how many rows the editor of the comment box has in a
 // column h rows high. Written in or holding text, it has three quarters of
 // the column, and never more than leaves the border above and below it in
-// view with it, where the column has the three rows that takes.
+// view with it, where the column has the three rows that takes. An editor
+// that is still opening has the rows it will have once it is open, so the
+// lines of the ticket stay where they are when it opens.
 func editorRows(c *composer, h int) int {
-	if c == nil || c.box == nil || h < 2 {
+	if c == nil || h < 2 {
 		return 0
 	}
 	room := max(h-2, 1)
@@ -559,27 +572,54 @@ func editorRows(c *composer, h int) int {
 	return min(clamp(h*3/4, composerSmallRows, composerRows), room)
 }
 
+// pinnedRows is how many rows the editor of a comment box keeps in a column
+// h rows high when its place has scrolled out of view, or 0 for a box that
+// scrolls out of view with its place: one that is empty and not written in,
+// and one in a column with no row to spare for the ticket.
+func pinnedRows(c *composer, h int) int {
+	if c == nil || !c.writing && !c.filled || h < boxBorders+2 {
+		return 0
+	}
+	return max(min(clamp(h/3, composerSmallRows, composerPinnedRows), h-boxBorders-pinnedFree), 1)
+}
+
+// boxBorders is how many rows the border of the comment box takes, above
+// and below the editor.
+const boxBorders = 2
+
 // boxLines is how many lines of the main column the comment box takes
 // besides the rows of its editor: the border above, the border below, and a
 // blank line.
-const boxLines = 3
+const boxLines = boxBorders + 1
 
 // boxPlace is where the comment box of a ticket view is. The box has
 // rows+boxLines lines among those of the main column. line is the border
 // above the editor, which holds the box's name and buttons, and rect is the
 // editor: everything inside the border and nothing else. Both are the parts
 // in view, in cells of the window, and have no height when out of view.
+//
+// pinned says the box is not whole in its place: it is drawn at the top or
+// the bottom of the column, over the lines that are there. all is then the
+// box with its border, and view the part of the column beside it, where the
+// lines of the ticket are seen. For any other box view is the whole column.
 type boxPlace struct {
 	on   bool
 	rows int
 	line area
 	rect area
+
+	pinned    bool
+	all, view area
 }
 
 // placeBox finds the comment box of the ticket in the column c, which has
 // n lines without it, before line at. It holds the offset of the column to
-// the lines there are with the box, and scrolls a box that has just been
-// given the keyboard into view.
+// the lines there are with the box.
+//
+// It also keeps the ticket still when the box changes height. A box above
+// the lines in view moves them by the rows it gains or loses, and the offset
+// is moved with them. An empty box in view that is given the keyboard is the
+// exception: the ticket is scrolled until the whole box is in view.
 func (tab *ticketTab) placeBox(m *Model, c area, n, at int) boxPlace {
 	src := tab.src
 	if m.commenter(src) == nil || tab.t.ID == "" || at < 0 || c.h <= 0 || c.w <= 0 {
@@ -589,19 +629,47 @@ func (tab *ticketTab) placeBox(m *Model, c area, n, at int) boxPlace {
 	if cm != nil && !cm.of(src, tab.t.ID) {
 		cm = nil
 	}
-	p := boxPlace{on: true, rows: editorRows(cm, c.h)}
+	p := boxPlace{on: true, rows: editorRows(cm, c.h), view: c}
+	keep, was := pinnedRows(cm, c.h), tab.boxRows
+	tab.boxRows = p.rows
+	reveal := false
 	if cm != nil && cm.reveal {
 		cm.reveal = false
-		if end := at + p.rows + 2; end > tab.offset+c.h {
+		row := at - tab.offset
+		reveal = keep == 0 || !cm.filled && row < c.h && row+was+boxBorders > 0
+	}
+	switch {
+	case reveal:
+		if end := at + p.rows + boxBorders; end > tab.offset+c.h {
 			tab.offset = end - c.h
 		}
 		tab.offset = min(tab.offset, at)
+	case at < tab.offset:
+		tab.offset += p.rows - was
 	}
 	tab.offset = clamp(tab.offset, 0, n+p.rows+boxLines-c.h)
-	if row := at - tab.offset; row >= 0 && row < c.h {
-		p.line = area{x: c.x, y: c.y + row, w: c.w, h: 1}
+
+	// The rows of the column the box has in its place, the border included.
+	top := at - tab.offset
+	bottom := top + p.rows + boxBorders
+	if keep > 0 && (top < 0 || bottom > c.h) {
+		// The box is cut by the edge of the column, and keeps the rows it is
+		// owed at that edge.
+		keep += boxBorders
+		p.pinned = true
+		if top < 0 {
+			top, bottom = 0, max(bottom, keep)
+			p.view = area{x: c.x, y: c.y + bottom, w: c.w, h: c.h - bottom}
+		} else {
+			top, bottom = min(top, c.h-keep), c.h
+			p.view = area{x: c.x, y: c.y, w: c.w, h: top}
+		}
+		p.all = area{x: c.x, y: c.y + top, w: c.w, h: bottom - top}
 	}
-	top, bottom := max(at+1-tab.offset, 0), min(at+1+p.rows-tab.offset, c.h)
+	if top >= 0 && top < c.h {
+		p.line = area{x: c.x, y: c.y + top, w: c.w, h: 1}
+	}
+	top, bottom = max(top+1, 0), min(bottom-1, c.h)
 	if bottom > top && c.w > 2 {
 		p.rect = area{x: c.x + 1, y: c.y + top, w: c.w - 2, h: bottom - top}
 	}
@@ -801,7 +869,8 @@ const composerName = "Write a comment"
 // composerLayers draws the border above the editor of the comment box when
 // it is in view: the name of the box, the kinds of comment and the buttons.
 // Everything about the box that can be read or clicked is on that border.
-// The rest of the box is drawn with the column, from composerLines.
+// The rest of the box is drawn from composerLines: with the column, or on
+// its own when the box is pinned.
 func (m *Model) composerLayers(src *source, t ticket.Ticket, at boxPlace) []*lipgloss.Layer {
 	s := m.styles
 	c := m.composer

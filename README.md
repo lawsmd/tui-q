@@ -27,6 +27,12 @@ and it grows while it is written in. `ctrl+s`, `ctrl+enter` or `send` on the bor
 posts the comment, `esc` gives the keyboard back to the ticket, and what was typed is
 kept as a draft until it is sent or discarded.
 
+The box stays in view while it is written in or holds text. Scrolled up the ticket, it
+stays at the bottom of the pane with the description above it. Scrolled down, it stays at
+the top with the comments passing under it. It shrinks as the ticket is scrolled away from
+it, to a third of the column or ten rows, and grows again on the way back. `c` leaves the
+ticket where it is, so a comment can be written beside the part it is about.
+
 Each comment already on the ticket has `copy` at the right end of its top border. A
 click puts the text of that comment on the clipboard as Markdown.
 
@@ -49,6 +55,16 @@ from a file kept per site in the user's configuration directory (`tui-q/people`)
 come the people the platform finds: Jira searches the people who can see the ticket and
 Azure DevOps the organisation's users. The platform is asked once for each name typed,
 and a blank `@` asks it nothing when the ticket or the file has someone to offer.
+
+Typing the name of an emoji between colons, as in `:tada:`, puts the emoji in the text,
+here and in a description edited in place. The names are the ones GitHub and Slack use.
+A colon and two characters list the emoji that fit, and `ctrl+z` straight after brings
+the name back as typed. The comment holds the emoji itself, so every platform shows it.
+
+`tab` puts a list item under the one above it and `shift+tab` takes it out again, in both
+editors. The second level of a numbered list shows letters and the third Roman numerals.
+The text itself holds digits, the one form Markdown has. Jira shows letters for them, and
+the ticket view of `tq` shows the digits.
 
 The box is a [slate](https://github.com/lawsmd/slate) editor. It needs Microsoft Edge or
 Chrome on the machine.
@@ -289,6 +305,18 @@ Every key is optional.
 | `statuses` | the statuses, in order | `["Open", "In progress", "Done"]` |
 | `done` | the statuses that mean finished | the last status |
 | `new` | `"list"` or `"file"`, where a new ticket goes | `"list"` |
+
+Each `[[button]]` table adds a button at the foot of the sidebar of a ticket that sets its
+status with one click:
+
+```toml
+[[button]]
+name = "Close"
+status = "Done"
+```
+
+`status` is required, and `name` is the status when left out. A ticket that has the status
+already is shown without the button. `tq all` shows no buttons.
 
 The file can also hold `[[queue]]`, `[ticket]` and `[fields.NAME]` tables, written as in
 a profile. `[[queue]]` tables replace the three queues, each key of `[ticket]` replaces

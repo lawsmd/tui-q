@@ -87,7 +87,8 @@ into this repository.
   (`composerLayers`), and anything new the box needs to show or offer goes there too.
   The rows inside the border hold blank cells of the editor's colour and never text,
   which would wipe out the editor's image. The
-  box scrolls with the ticket, so `placeBox` decides where it is for the frame and for
+  box scrolls with the ticket, and is pinned to the edge of the column when it is written
+  in or holds text, so `placeBox` decides where it is for the frame and for
   the editor alike. `TestCommentBoxFitsEveryPane` checks the box across pane sizes and
   scroll positions.
 - A comment box that leaves the screen is closed by `Model.retire`, off the UI goroutine:
@@ -165,6 +166,11 @@ into this repository.
   this; extend it when a view is added.
 - An instance action runs through `Model.doAction`, which locks input and shows the
   steps the action reports. The core never learns what an action does.
+- The `[[button]]` tables of a local project's `config.toml` are actions made by
+  `Settings.Actions` in `provider/local`, each of which sets a status. Their buttons are at
+  the foot of the sidebar, and they have no keys.
+- When the sidebar is taller than the pane, the buttons that end it stay at the foot of the
+  pane and its other lines scroll above them (`ticketTab.sideFoot`).
 - A platform whose tickets show files implements `provider.AttachmentReader`, lists the
   files in `Ticket.Attachments`, and writes `Attachment.Ref()` where the body or a comment
   shows one. The ticket view opens pictures only (`Attachment.Image`), and a file is
